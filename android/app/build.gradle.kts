@@ -22,8 +22,8 @@ android {
         applicationId = "ca.phantomnomad.larderlists"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -42,9 +42,11 @@ android {
     buildTypes {
         release {
             if (!keystoreProperties.isEmpty) signingConfig = signingConfigs.getByName("release")
+            // Code shrinking is off: with it on, R8 moved a package-private kotlin.text class out of its
+            // package and the app crashed on start (IllegalAccessError in painterResource). The APK is a
+            // few MB bigger without it. Revisit when AGP/R8 is updated, and test a release build first.
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }
