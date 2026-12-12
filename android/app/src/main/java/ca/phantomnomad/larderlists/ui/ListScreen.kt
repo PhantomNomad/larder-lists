@@ -61,6 +61,7 @@ import ca.phantomnomad.larderlists.data.categoriesFor
 import ca.phantomnomad.larderlists.domain.CheckState
 import ca.phantomnomad.larderlists.domain.buildSections
 import ca.phantomnomad.larderlists.domain.checkState
+import ca.phantomnomad.larderlists.domain.nameKey
 import ca.phantomnomad.larderlists.domain.toggleChild
 import ca.phantomnomad.larderlists.domain.toggleParent
 import kotlinx.coroutines.launch
@@ -87,6 +88,7 @@ fun ListScreen(
 
     var expanded by remember(list.id) { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<Item?>(null) }
+    var adding by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -202,23 +204,42 @@ fun ListScreen(
                 }
             }
             HorizontalDivider()
-            AddField(placeholder = "Add item", indent = false, onAdd = { store.addItem(list.id, null, it) })
+            AddField(placeholder = "Add item", indent = false, onAdd = { adding = it })
         }
     }
 
     editing?.let { item ->
-        EditItemDialog(
-            item = item,
+        ItemDetailsDialog(
+            initial = item,
+            initialName = item.name,
+            initialCategoryId = item.categoryId,
+            children = childrenOf[item.id].orEmpty(),
             categories = categories,
             onDismiss = { editing = null },
-            onSave = {
-                store.updateItem(it)
+            onSave = { d ->
+                store.saveItem(list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.keepChildIds, d.newChildNames)
                 editing = null
             },
             onDelete = {
                 editing = null
                 offerUndo("Deleted ${item.name}", store.deleteItem(item.id))
             },
+        )
+    }
+
+    adding?.let { name ->
+        ItemDetailsDialog(
+            initial = null,
+            initialName = name,
+            initialCategoryId = data.itemMemory[nameKey(name)],
+            children = emptyList(),
+            categories = categories,
+            onDismiss = { adding = null },
+            onSave = { d ->
+                store.saveItem(list.id, null, d.name, d.quantity, d.note, d.categoryId, d.keepChildIds, d.newChildNames)
+                adding = null
+            },
+            onDelete = null,
         )
     }
 

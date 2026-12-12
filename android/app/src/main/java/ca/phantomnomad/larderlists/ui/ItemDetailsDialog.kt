@@ -1,0 +1,220 @@
+package ca.phantomnomad.larderlists.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.Category
+import ca.phantomnomad.larderlists.data.Item
+
+/** What the details box hands back on Save. */
+data class ItemDetails(
+    val name: String,
+    val quantity: String,
+    val note: String,
+    val categoryId: String?,
+    /** Existing sub-items to keep (any not listed were removed). */
+    val keepChildIds: Set<String>,
+    /** New sub-items to add, in order. */
+    val newChildNames: List<String>,
+)
+
+/**
+ * The details box, used both for adding an item (initial == null) and editing one.
+ * Top-level items get an aisle picker and a sub-items section; sub-items just get name, quantity and note.
+ */
+@Composable
+fun ItemDetailsDialog(
+    initial: Item?,
+    initialName: String,
+    initialCategoryId: String?,
+    children: List<Item>,
+    categories: List<Category>,
+    onDismiss: () -> Unit,
+    onSave: (ItemDetails) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val isSubItem = initial?.parentId != null
+    val key = initial?.id ?: "new:$initialName"
+    var name by remember(key) { mutableStateOf(initial?.name ?: initialName) }
+    var quantity by remember(key) { mutableStateOf(initial?.quantity.orEmpty()) }
+    var note by remember(key) { mutableStateOf(initial?.note.orEmpty()) }
+    var categoryId by remember(key) { mutableStateOf(initial?.categoryId ?: initialCategoryId) }
+    var removedChildIds by remember(key) { mutableStateOf(setOf<String>()) }
+    var newChildren by remember(key) { mutableStateOf(listOf<String>()) }
+    var subText by remember(key) { mutableStateOf("") }
+    var aisleMenuOpen by remember { mutableStateOf(false) }
+    var nameError by remember { mutableStateOf(false) }
+
+    fun addSubItem() {
+        val clean = subText.trim()
+        if (clean.isNotEmpty()) {
+            newChildren = newChildren + clean
+            subText = ""
+        }
+    }
+
+    val title = when {
+        initial == null -> "Add item"
+        isSubItem -> "Edit sub-item"
+        else -> "Edit item"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it; nameError = false },
+                    label = { Text("Name") },
+                    isError = nameError,
+                    supportingText = if (nameError) ({ Text("Enter a name.") }) else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = quantity,
+                    onValueChange = { quantity = it },
+                    label = { Text("Quantity") },
+                    placeholder = { Text("2 cans") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (!isSubItem) {
+                    val aisleName = categories.find { it.id == categoryId }?.name ?: "None"
+                    Box {
+                        OutlinedButton(onClick = { aisleMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Aisle: $aisleName")
+                        }
+                        DropdownMenu(expanded = aisleMenuOpen, onDismissRequest = { aisleMenuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("None") },
+                                onClick = { categoryId = null; aisleMenuOpen = false },
+                            )
+                            for (category in categories.sortedBy { it.sortOrder }) {
+                                DropdownMenuItem(
+                                    text = { Text(category.name) },
+                                    onClick = { categoryId = category.id; aisleMenuOpen = false },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (!isSubItem) {
+                    Text(
+                        "Sub-items",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    for (child in children.filter { it.id !in removedChildIds }) {
+                        SubItemLine(child.name) { removedChildIds = removedChildIds + child.id }
+                    }
+                    newChildren.forEachIndexed { index, childName ->
+                        SubItemLine(childName) {
+                            newChildren = newChildren.filterIndexed { i, _ -> i != index }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = subText,
+                        onValueChange = { subText = it },
+                        placeholder = { Text("Add a sub-item, like a flavour") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { addSubItem() }),
+                        trailingIcon = {
+                            IconButton(onClick = { addSubItem() }) {
+                                Icon(painterResource(R.drawable.ic_add), contentDescription = "Add sub-item")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (name.isBlank()) {
+                    nameError = true
+                } else {
+                    // A sub-item typed but not yet added with Enter still counts.
+                    val pendingSub = subText.trim()
+                    onSave(
+                        ItemDetails(
+                            name = name.trim(),
+                            quantity = quantity.trim(),
+                            note = note.trim(),
+                            categoryId = if (isSubItem) initial?.categoryId else categoryId,
+                            keepChildIds = children.map { it.id }.toSet() - removedChildIds,
+                            newChildNames = if (pendingSub.isEmpty()) newChildren else newChildren + pendingSub,
+                        )
+                    )
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun SubItemLine(name: String, onRemove: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, modifier = Modifier.weight(1f).padding(start = 4.dp))
+        IconButton(onClick = onRemove) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = "Remove $name")
+        }
+    }
+}

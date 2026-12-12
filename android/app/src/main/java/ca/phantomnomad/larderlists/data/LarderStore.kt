@@ -95,6 +95,58 @@ class LarderStore private constructor(private val file: File) {
         }
     }
 
+    /**
+     * Saves the details box: creates a new top-level item (existingId == null) or updates one,
+     * removes sub-items not in [keepChildIds], and adds [newChildNames] as new sub-items.
+     * For a sub-item, only name, quantity and note change.
+     */
+    fun saveItem(
+        listId: String,
+        existingId: String?,
+        name: String,
+        quantity: String,
+        note: String,
+        categoryId: String?,
+        keepChildIds: Set<String>,
+        newChildNames: List<String>,
+    ) = mutate { d ->
+        val existing = existingId?.let { id -> d.items.find { it.id == id } }
+        val isSubItem = existing?.parentId != null
+        val item = existing?.let { e ->
+            e.copy(
+                name = name,
+                quantity = quantity,
+                note = note,
+                categoryId = if (isSubItem) e.categoryId else categoryId,
+            )
+        } ?: Item(
+            id = Ids.newId(),
+            listId = listId,
+            parentId = null,
+            name = name,
+            categoryId = categoryId,
+            quantity = quantity,
+            note = note,
+            sortOrder = (d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L) + 1,
+        )
+
+        var items = d.items.filterNot { it.id == item.id } + item
+        if (!isSubItem) {
+            items = items.filterNot { it.parentId == item.id && it.id !in keepChildIds }
+            var order = items.filter { it.parentId == item.id }.maxOfOrNull { it.sortOrder } ?: 0L
+            items = items + newChildNames.map { childName ->
+                order += 1
+                Item(id = Ids.newId(), listId = listId, parentId = item.id, name = childName, sortOrder = order)
+            }
+        }
+
+        val memory = if (isSubItem) d.itemMemory else {
+            val key = nameKey(name)
+            if (categoryId != null) d.itemMemory + (key to categoryId) else d.itemMemory - key
+        }
+        d.copy(items = syncParents(items), itemMemory = memory)
+    }
+
     /** Saves edited items, replacing the stored copies with the same ids. */
     fun replaceItems(updated: List<Item>) {
         if (updated.isEmpty()) return
