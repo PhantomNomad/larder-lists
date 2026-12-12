@@ -29,7 +29,7 @@ Larder Lists is distributed through **F-Droid** (main repository) and **IzzyOnDr
 ## First-time F-Droid submission
 
 1. Have at least one tagged release that builds cleanly.
-2. Fork https://gitlab.com/fdroid/fdroiddata and add `metadata/ca.phantomnomad.larder.yml` (template in F-Droid's docs; the important parts are `Builds`, `AutoUpdateMode: Version` and `UpdateCheckMode: Tags`).
+2. Fork https://gitlab.com/fdroid/fdroiddata and add `metadata/ca.phantomnomad.larderlists.yml` (template in F-Droid's docs; the important parts are `Builds`, `AutoUpdateMode: Version` and `UpdateCheckMode: Tags`).
 3. Open a merge request. Reviewers may ask for changes; first reviews often take a few weeks.
 
 ## First-time IzzyOnDroid submission

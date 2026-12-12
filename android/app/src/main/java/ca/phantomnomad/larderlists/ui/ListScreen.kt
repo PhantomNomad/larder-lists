@@ -1,0 +1,378 @@
+package ca.phantomnomad.larderlists.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.Item
+import ca.phantomnomad.larderlists.data.LarderData
+import ca.phantomnomad.larderlists.data.LarderStore
+import ca.phantomnomad.larderlists.data.ShoppingList
+import ca.phantomnomad.larderlists.domain.CheckState
+import ca.phantomnomad.larderlists.domain.buildSections
+import ca.phantomnomad.larderlists.domain.checkState
+import ca.phantomnomad.larderlists.domain.toggleChild
+import ca.phantomnomad.larderlists.domain.toggleParent
+import kotlinx.coroutines.launch
+
+/** Indent for sub-item rows, so their checkboxes line up under the parent's name. */
+private val SubItemIndent = 40.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ListScreen(
+    store: LarderStore,
+    data: LarderData,
+    list: ShoppingList,
+    onBack: () -> Unit,
+) {
+    val listItems = data.items.filter { it.listId == list.id }
+    val topLevel = listItems.filter { it.parentId == null }
+    val childrenOf: Map<String, List<Item>> = listItems
+        .mapNotNull { item -> item.parentId?.let { parentId -> parentId to item } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, kids) -> kids.sortedBy { it.sortOrder } }
+    val sections = buildSections(topLevel, data.categories, list.groupByCategory)
+
+    var expanded by remember(list.id) { mutableStateOf(setOf<String>()) }
+    var editing by remember { mutableStateOf<Item?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    fun offerUndo(message: String, removed: List<Item>) {
+        if (removed.isEmpty()) return
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) store.restoreItems(removed)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(list.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Group by aisle") },
+                                trailingIcon = { Checkbox(checked = list.groupByCategory, onCheckedChange = null) },
+                                onClick = {
+                                    store.setGroupByCategory(list.id, !list.groupByCategory)
+                                    menuOpen = false
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Clear bought items") },
+                                onClick = {
+                                    menuOpen = false
+                                    offerUndo("Bought items cleared", store.clearDone(list.id))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Delete list") },
+                                onClick = {
+                                    menuOpen = false
+                                    confirmDelete = true
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
+        ) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (topLevel.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            "Add your first item below.",
+                            modifier = Modifier.padding(24.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                for (section in sections) {
+                    val title = section.title
+                    if (title != null) {
+                        item(key = "header-${section.categoryId ?: "none"}") { SectionHeader(title) }
+                    }
+                    for (parent in section.items) {
+                        val kids = childrenOf[parent.id].orEmpty()
+                        val isOpen = parent.id in expanded
+                        item(key = parent.id) {
+                            ItemRow(
+                                item = parent,
+                                kids = kids,
+                                expanded = isOpen,
+                                onToggle = { store.replaceItems(toggleParent(parent, kids)) },
+                                onEdit = { editing = parent },
+                                onExpand = { expanded = if (isOpen) expanded - parent.id else expanded + parent.id },
+                            )
+                        }
+                        if (isOpen) {
+                            for (kid in kids) {
+                                item(key = kid.id) {
+                                    SubItemRow(
+                                        item = kid,
+                                        onToggle = { store.replaceItems(toggleChild(parent, kids, kid)) },
+                                        onEdit = { editing = kid },
+                                    )
+                                }
+                            }
+                            item(key = "add-${parent.id}") {
+                                AddField(
+                                    placeholder = "Add to ${parent.name}",
+                                    indent = true,
+                                    onAdd = { store.addItem(list.id, parent.id, it) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            AddField(placeholder = "Add item", indent = false, onAdd = { store.addItem(list.id, null, it) })
+        }
+    }
+
+    editing?.let { item ->
+        EditItemDialog(
+            item = item,
+            categories = data.categories,
+            onDismiss = { editing = null },
+            onSave = {
+                store.updateItem(it)
+                editing = null
+            },
+            onDelete = {
+                editing = null
+                offerUndo("Deleted ${item.name}", store.deleteItem(item.id))
+            },
+        )
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${list.name}?") },
+            text = { Text("This deletes the list and everything on it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    store.deleteList(list.id)
+                    onBack()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+private fun Item.label(): String = if (quantity.isBlank()) name else "$name ($quantity)"
+
+private fun CheckState.toToggleable(): ToggleableState = when (this) {
+    CheckState.NONE -> ToggleableState.Off
+    CheckState.PARTIAL -> ToggleableState.Indeterminate
+    CheckState.ALL -> ToggleableState.On
+}
+
+@Composable
+private fun ItemRow(
+    item: Item,
+    kids: List<Item>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit,
+    onExpand: () -> Unit,
+) {
+    val state = checkState(item, kids)
+    val bought = state == CheckState.ALL
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TriStateCheckbox(state = state.toToggleable(), onClick = onToggle)
+        Text(
+            text = item.label(),
+            style = MaterialTheme.typography.bodyLarge,
+            textDecoration = if (bought) TextDecoration.LineThrough else null,
+            color = if (bought) muted else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onEdit)
+                .padding(vertical = 14.dp),
+        )
+        if (kids.isNotEmpty()) {
+            Text(
+                text = "${kids.count { it.done }}/${kids.size}",
+                style = MaterialTheme.typography.labelMedium,
+                color = muted,
+            )
+        }
+        IconButton(onClick = onExpand) {
+            Icon(
+                painterResource(R.drawable.ic_expand_more),
+                contentDescription = if (expanded) "Collapse ${item.name}" else "Expand ${item.name}",
+                tint = if (kids.isEmpty()) muted.copy(alpha = 0.45f) else muted,
+                modifier = Modifier.rotate(if (expanded) 0f else -90f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubItemRow(item: Item, onToggle: () -> Unit, onEdit: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(start = SubItemIndent, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = item.done, onCheckedChange = { onToggle() })
+        Text(
+            text = item.label(),
+            style = MaterialTheme.typography.bodyMedium,
+            textDecoration = if (item.done) TextDecoration.LineThrough else null,
+            color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onEdit)
+                .padding(vertical = 12.dp),
+        )
+    }
+}
+
+/**
+ * Text field that adds an entry when Enter is pressed and stays focused,
+ * so several items or sub-items can be typed in a row.
+ */
+@Composable
+private fun AddField(placeholder: String, indent: Boolean, onAdd: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+
+    fun submit() {
+        if (text.isNotBlank()) {
+            onAdd(text)
+            text = ""
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = if (indent) SubItemIndent else 4.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.width(12.dp))
+        Icon(
+            painterResource(R.drawable.ic_add),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
