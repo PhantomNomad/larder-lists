@@ -1,0 +1,7 @@
+[Unit]
+Description=Renew Let's Encrypt certificates
+
+[Service]
+Type=oneshot
+# Change "httpd" to "apache2" (Debian/Ubuntu) or "nginx" to match your web server.
+ExecStart=/usr/bin/certbot renew --quiet --deploy-hook "systemctl reload httpd"

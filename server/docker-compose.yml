@@ -4,7 +4,9 @@ services:
     container_name: larder-lists
     restart: unless-stopped
     ports:
-      - "8090:8090"
+      # Bound to localhost only: reach it through the HTTPS reverse proxy, never directly.
+      # Change the port by setting LARDER_PORT in a .env file next to this one.
+      - "127.0.0.1:${LARDER_PORT:-18090}:8090"
     volumes:
       # All data (SQLite database, uploaded files) lives here. Back up this folder.
       - ./pb_data:/pb/pb_data

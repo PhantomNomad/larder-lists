@@ -43,7 +43,7 @@ cd server
 docker compose up -d --build
 ```
 
-Then open `http://<host>:8090/_/` to create the PocketBase superuser. See [`server/README.md`](server/README.md).
+The container listens on `127.0.0.1:18090` only. Put it behind Apache or nginx with HTTPS ([`docs/REVERSE_PROXY.md`](docs/REVERSE_PROXY.md)), then finish setup in the admin UI at `https://<your-domain>/_/`. See [`server/README.md`](server/README.md).
 
 ## Getting the app
 

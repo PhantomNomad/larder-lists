@@ -18,19 +18,13 @@ Before the first build, check the [PocketBase releases](https://github.com/pocke
    ```bash
    docker compose exec larder /pb/pocketbase superuser upsert you@example.com 'a-long-password' --dir=/pb/pb_data
    ```
-2. Open `http://<host>:8090/_/` and sign in.
+2. Open the admin UI and sign in: `https://<your-domain>/_/` once the reverse proxy is set up, or before that, from another computer, through an SSH tunnel: `ssh -L 18090:127.0.0.1:18090 you@server`, then browse to `http://localhost:18090/_/`.
 3. **Settings → Mail settings:** configure SMTP. Email verification and password reset need it, and invites are only claimed once a user has verified their email.
 4. **Collections → users → Options:** make sure email/password auth is on. Turn on MFA later when 2FA is added to the app.
 
 ## Going on the internet
 
-Put PocketBase behind a reverse proxy with HTTPS before anyone signs in from outside your network. Passwords must never travel over plain HTTP. A minimal Caddyfile:
-
-```
-lists.example.com {
-    reverse_proxy localhost:8090
-}
-```
+The container listens on `127.0.0.1:18090` only (change it with `LARDER_PORT` in a `.env` file). Put Apache or nginx in front of it with a Let's Encrypt certificate before anyone signs in from outside your network. Full steps for Apache (Arch and Debian layouts) and nginx are in [`docs/REVERSE_PROXY.md`](../docs/REVERSE_PROXY.md), with example configs in [`deploy/`](deploy).
 
 ## Backups
 
