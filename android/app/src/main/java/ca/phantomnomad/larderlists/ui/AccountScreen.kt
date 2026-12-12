@@ -33,8 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -110,7 +113,11 @@ private fun SignInForm(engine: SyncEngine) {
         label = { Text("Server") },
         placeholder = { Text("larder.example.com") },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Uri,
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+        ),
         modifier = Modifier.fillMaxWidth(),
     )
     if (creating) {
@@ -129,8 +136,15 @@ private fun SignInForm(engine: SyncEngine) {
         label = { Text("Email") },
         placeholder = { Text("name@example.com") },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Email,
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+        ),
+        // Tell password managers this is the sign-in name, so they fill here and not the server field.
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentType = ContentType.Username },
     )
     OutlinedTextField(
         value = password,
@@ -139,8 +153,10 @@ private fun SignInForm(engine: SyncEngine) {
         supportingText = if (creating) ({ Text("At least 8 characters") }) else null,
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentType = if (creating) ContentType.NewPassword else ContentType.Password },
     )
 
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

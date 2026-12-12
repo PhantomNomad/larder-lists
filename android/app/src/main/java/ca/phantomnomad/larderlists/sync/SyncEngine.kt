@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.sse.EventSource
 import org.json.JSONObject
+import java.util.Locale
 
 sealed interface SyncStatus {
     data object SignedOut : SyncStatus
@@ -70,7 +71,7 @@ class SyncEngine private constructor(
     /** Signs in, uploads anything already on this phone, and does a first sync. Throws on failure. */
     suspend fun signIn(serverUrl: String, email: String, password: String) = withContext(Dispatchers.IO) {
         val pb = PocketBase(normalizeUrl(serverUrl))
-        val reply = pb.signIn(email, password)
+        val reply = pb.signIn(normalizeEmail(email), password)
         finishSignIn(pb, reply)
     }
 
@@ -78,10 +79,11 @@ class SyncEngine private constructor(
     suspend fun createAccount(serverUrl: String, name: String, email: String, password: String) =
         withContext(Dispatchers.IO) {
             val pb = PocketBase(normalizeUrl(serverUrl))
-            pb.createAccount(name, email, password)
+            val cleanEmail = normalizeEmail(email)
+            pb.createAccount(name, cleanEmail, password)
             // If the server has no mail set up this fails; the account still works, so don't stop here.
-            runCatching { pb.requestVerification(email) }
-            val reply = pb.signIn(email, password)
+            runCatching { pb.requestVerification(cleanEmail) }
+            val reply = pb.signIn(cleanEmail, password)
             finishSignIn(pb, reply)
         }
 
@@ -300,11 +302,15 @@ class SyncEngine private constructor(
          * address ("…/_/", "…/api/") by keeping only the scheme and host (and port).
          */
         fun normalizeUrl(input: String): String {
-            var url = input.trim()
+            // Server names are never case-sensitive, and keyboards like to capitalize the first letter.
+            var url = input.trim().lowercase(Locale.ROOT)
             if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
             val schemeEnd = url.indexOf("://") + 3
             val pathStart = url.indexOf('/', schemeEnd)
             return if (pathStart < 0) url else url.substring(0, pathStart)
         }
+
+        /** Emails are stored lowercase, matching how invites are stored. */
+        fun normalizeEmail(input: String): String = input.trim().lowercase(Locale.ROOT)
     }
 }
