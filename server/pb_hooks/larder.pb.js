@@ -15,11 +15,12 @@ onRecordAfterCreateSuccess((e) => {
   e.app.save(member);
 
   const categories = e.app.findCollectionByNameOrId("categories");
-  lib.DEFAULT_CATEGORIES.forEach((name, i) => {
+  lib.DEFAULT_CATEGORIES.forEach(([name, icon], i) => {
     const c = new Record(categories);
     c.set("household", hh.id);
     c.set("owner", ownerId);
     c.set("name", name);
+    c.set("icon", icon);
     c.set("sort_order", (i + 1) * 10);
     e.app.save(c);
   });

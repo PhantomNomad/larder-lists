@@ -2,20 +2,21 @@
 // Loaded with require(`${__hooks}/invites_lib.js`) from inside each handler,
 // because PocketBase hook handlers can't see variables declared outside them.
 
+// [name, emoji icon], in store-walking order.
 const DEFAULT_CATEGORIES = [
-  "Produce",
-  "Bakery",
-  "Deli",
-  "Meat and Seafood",
-  "Dairy and Eggs",
-  "Frozen",
-  "Baking",
-  "Canned and Dry Goods",
-  "Snacks",
-  "Beverages",
-  "Household",
-  "Pet",
-  "Pharmacy",
+  ["Produce", "🥕"],
+  ["Bakery", "🍞"],
+  ["Deli", "🧀"],
+  ["Meat and Seafood", "🥩"],
+  ["Dairy and Eggs", "🥛"],
+  ["Frozen", "❄️"],
+  ["Baking", "🧁"],
+  ["Canned and Dry Goods", "🥫"],
+  ["Snacks", "🍿"],
+  ["Beverages", "🥤"],
+  ["Household", "🧻"],
+  ["Pet", "🐾"],
+  ["Pharmacy", "💊"],
 ];
 
 function exists(app, collection, filter, params) {
