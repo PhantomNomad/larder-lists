@@ -1,0 +1,158 @@
+package ca.phantomnomad.larderlists.sync
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSourceListener
+import okhttp3.sse.EventSources
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+/** An error reply from the server (anything that isn't 2xx). */
+class ApiException(val status: Int, val body: String) : Exception("Server replied $status") {
+    /** PocketBase's human-readable message, when there is one. */
+    val serverMessage: String
+        get() = runCatching { JSONObject(body).optString("message") }.getOrNull().orEmpty().ifBlank { "Server replied $status" }
+}
+
+/**
+ * Minimal PocketBase REST + realtime client. All calls block, so call them off the main thread.
+ */
+class PocketBase(baseUrl: String, private val http: OkHttpClient = defaultClient) {
+
+    val baseUrl: String = baseUrl.trim().trimEnd('/')
+
+    @Volatile
+    var token: String? = null
+
+    // ---- Auth --------------------------------------------------------------
+
+    /** Signs in and returns the auth reply ({ token, record }). Sets [token]. */
+    fun signIn(email: String, password: String): JSONObject {
+        val reply = request(
+            "POST", "/api/collections/users/auth-with-password",
+            JSONObject().put("identity", email.trim()).put("password", password),
+        )
+        token = reply.getString("token")
+        return reply
+    }
+
+    fun createAccount(name: String, email: String, password: String): JSONObject = request(
+        "POST", "/api/collections/users/records",
+        JSONObject()
+            .put("name", name.trim())
+            .put("email", email.trim())
+            .put("password", password)
+            .put("passwordConfirm", password),
+    )
+
+    fun requestVerification(email: String) {
+        request("POST", "/api/collections/users/request-verification", JSONObject().put("email", email.trim()))
+    }
+
+    /** Exchanges the current token for a fresh one (tokens expire). Sets [token]. */
+    fun refresh(): JSONObject {
+        val reply = request("POST", "/api/collections/users/auth-refresh", JSONObject())
+        token = reply.getString("token")
+        return reply
+    }
+
+    // ---- Records -----------------------------------------------------------
+
+    /** Every record in a collection that the signed-in user may see. */
+    fun listAll(collection: String, filter: String? = null): List<JSONObject> {
+        val perPage = 500
+        val all = mutableListOf<JSONObject>()
+        var page = 1
+        while (true) {
+            var path = "/api/collections/$collection/records?page=$page&perPage=$perPage&skipTotal=1"
+            if (filter != null) path += "&filter=" + URLEncoder.encode(filter, "UTF-8")
+            val items = request("GET", path).optJSONArray("items") ?: JSONArray()
+            for (i in 0 until items.length()) all += items.getJSONObject(i)
+            if (items.length() < perPage) return all
+            page++
+        }
+    }
+
+    fun create(collection: String, body: JSONObject): JSONObject =
+        request("POST", "/api/collections/$collection/records", body)
+
+    fun update(collection: String, id: String, body: JSONObject): JSONObject =
+        request("PATCH", "/api/collections/$collection/records/$id", body)
+
+    fun delete(collection: String, id: String) {
+        request("DELETE", "/api/collections/$collection/records/$id")
+    }
+
+    // ---- Realtime ----------------------------------------------------------
+
+    /**
+     * Opens the realtime stream and subscribes to [topics] (e.g. "items/ *" without the space).
+     * [handleChange] runs for every record event; [handleClosed] when the stream drops, so the caller can reconnect.
+     */
+    fun openRealtime(topics: List<String>, handleChange: () -> Unit, handleClosed: (Throwable?) -> Unit): EventSource {
+        val streamClient = http.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
+        val streamRequest = Request.Builder()
+            .url("$baseUrl/api/realtime")
+            .header("Accept", "text/event-stream")
+            .build()
+        val listener = object : EventSourceListener() {
+            override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                if (type == "PB_CONNECT") {
+                    // The first event carries our client id; tell the server what we want to hear about.
+                    val clientId = JSONObject(data).getString("clientId")
+                    Thread {
+                        try {
+                            request(
+                                "POST", "/api/realtime",
+                                JSONObject().put("clientId", clientId).put("subscriptions", JSONArray(topics)),
+                            )
+                        } catch (e: Exception) {
+                            eventSource.cancel()
+                            handleClosed(e)
+                        }
+                    }.start()
+                } else {
+                    handleChange()
+                }
+            }
+
+            override fun onClosed(eventSource: EventSource) = handleClosed(null)
+
+            override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) = handleClosed(t)
+        }
+        return EventSources.createFactory(streamClient).newEventSource(streamRequest, listener)
+    }
+
+    // ---- Plumbing ----------------------------------------------------------
+
+    private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
+        val builder = Request.Builder().url(baseUrl + path)
+        token?.let { builder.header("Authorization", it) }
+        val requestBody = body?.toString()?.toRequestBody(JSON)
+        builder.method(method, requestBody)
+        http.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw ApiException(response.code, text)
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        }
+    }
+
+    companion object {
+        private val JSON = "application/json".toMediaType()
+
+        private val defaultClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+
+        /** True for network-level failures (no signal, server unreachable) as opposed to server errors. */
+        fun isOffline(e: Throwable): Boolean = e is IOException
+    }
+}

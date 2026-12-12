@@ -57,6 +57,7 @@ import ca.phantomnomad.larderlists.data.Item
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.ShoppingList
+import ca.phantomnomad.larderlists.data.categoriesFor
 import ca.phantomnomad.larderlists.domain.CheckState
 import ca.phantomnomad.larderlists.domain.buildSections
 import ca.phantomnomad.larderlists.domain.checkState
@@ -81,7 +82,8 @@ fun ListScreen(
         .mapNotNull { item -> item.parentId?.let { parentId -> parentId to item } }
         .groupBy({ it.first }, { it.second })
         .mapValues { (_, kids) -> kids.sortedBy { it.sortOrder } }
-    val sections = buildSections(topLevel, data.categories, list.groupByCategory)
+    val categories = data.categoriesFor(list)
+    val sections = buildSections(topLevel, categories, list.groupByCategory)
 
     var expanded by remember(list.id) { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<Item?>(null) }
@@ -207,7 +209,7 @@ fun ListScreen(
     editing?.let { item ->
         EditItemDialog(
             item = item,
-            categories = data.categories,
+            categories = categories,
             onDismiss = { editing = null },
             onSave = {
                 store.updateItem(it)

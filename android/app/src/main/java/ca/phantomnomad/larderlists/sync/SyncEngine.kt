@@ -1,0 +1,304 @@
+package ca.phantomnomad.larderlists.sync
+
+import android.content.Context
+import ca.phantomnomad.larderlists.data.Collections
+import ca.phantomnomad.larderlists.data.LarderStore
+import ca.phantomnomad.larderlists.data.OpKind
+import ca.phantomnomad.larderlists.data.PendingOp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.sse.EventSource
+import org.json.JSONObject
+
+sealed interface SyncStatus {
+    data object SignedOut : SyncStatus
+    data object Syncing : SyncStatus
+    data class Synced(val at: Long) : SyncStatus
+    data class Offline(val pending: Int) : SyncStatus
+    data class Problem(val message: String) : SyncStatus
+    /** The saved sign-in expired or was revoked; the user needs to sign in again. */
+    data object NeedsSignIn : SyncStatus
+}
+
+/**
+ * Keeps the local store and the server in step while the app is open:
+ * sends queued changes, pulls everything the user can see, and listens for live changes.
+ */
+class SyncEngine private constructor(
+    private val store: LarderStore,
+    private val sessions: SessionStore,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val syncLock = Mutex()
+
+    private val _status = MutableStateFlow<SyncStatus>(SyncStatus.SignedOut)
+    val status: StateFlow<SyncStatus> = _status.asStateFlow()
+
+    private val _session = MutableStateFlow(sessions.load())
+    val session: StateFlow<SessionInfo?> = _session.asStateFlow()
+
+    private var client: PocketBase? = null
+    private var realtime: EventSource? = null
+    private var debounceJob: Job? = null
+    private var retryJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var foreground = false
+
+    init {
+        _session.value?.let { s ->
+            client = PocketBase(s.serverUrl).also { it.token = s.token }
+            store.syncUserId = s.userId
+            _status.value = SyncStatus.Synced(0)
+        }
+        store.onLocalChange = { requestSync() }
+    }
+
+    val lastServerUrl: String? get() = sessions.lastServerUrl()
+
+    // ---- Sign in / out -----------------------------------------------------
+
+    /** Signs in, uploads anything already on this phone, and does a first sync. Throws on failure. */
+    suspend fun signIn(serverUrl: String, email: String, password: String) = withContext(Dispatchers.IO) {
+        val pb = PocketBase(normalizeUrl(serverUrl))
+        val reply = pb.signIn(email, password)
+        finishSignIn(pb, reply)
+    }
+
+    /** Creates an account, asks the server to send the verification email, then signs in. Throws on failure. */
+    suspend fun createAccount(serverUrl: String, name: String, email: String, password: String) =
+        withContext(Dispatchers.IO) {
+            val pb = PocketBase(normalizeUrl(serverUrl))
+            pb.createAccount(name, email, password)
+            // If the server has no mail set up this fails; the account still works, so don't stop here.
+            runCatching { pb.requestVerification(email) }
+            val reply = pb.signIn(email, password)
+            finishSignIn(pb, reply)
+        }
+
+    private suspend fun finishSignIn(pb: PocketBase, reply: JSONObject) {
+        val record = reply.getJSONObject("record")
+        val info = SessionInfo(
+            serverUrl = pb.baseUrl,
+            token = pb.token.orEmpty(),
+            userId = record.getString("id"),
+            email = record.optString("email"),
+            name = record.optString("name"),
+            verified = record.optBoolean("verified", false),
+        )
+        // Merge local aisles with any this account already has on the server (from another phone).
+        val serverPersonal = pb.listAll(Collections.CATEGORIES, "household = ''").map(Mapping::categoryFrom)
+        store.adopt(info.userId, serverPersonal)
+
+        sessions.save(info)
+        client = pb
+        _session.value = info
+        // Run the first sync in the engine's own scope: the sign-in screen closes as soon as
+        // the session appears, and its coroutines are cancelled with it.
+        scope.launch {
+            syncNow()
+            if (foreground) connectRealtime()
+        }
+    }
+
+    /** Signs out and clears this phone's copy of the lists (they stay on the server). */
+    fun signOut() {
+        disconnectRealtime()
+        retryJob?.cancel()
+        debounceJob?.cancel()
+        client = null
+        sessions.clear()
+        _session.value = null
+        store.resetLocal()
+        _status.value = SyncStatus.SignedOut
+    }
+
+    /** Asks the server to send the verification email again. */
+    suspend fun resendVerification() = withContext(Dispatchers.IO) {
+        val s = _session.value ?: return@withContext
+        client?.requestVerification(s.email)
+    }
+
+    // ---- Lifecycle ---------------------------------------------------------
+
+    /** App came to the foreground: refresh the sign-in, sync, and start listening for changes. */
+    fun start() {
+        foreground = true
+        if (client == null) return
+        scope.launch {
+            refreshSession()
+            syncNow()
+            connectRealtime()
+        }
+    }
+
+    /** App went to the background: stop listening. Queued changes are sent next time. */
+    fun stop() {
+        foreground = false
+        disconnectRealtime()
+    }
+
+    /** Sync soon, grouping a burst of quick changes into one round. */
+    fun requestSync() {
+        if (client == null) return
+        debounceJob?.cancel()
+        debounceJob = scope.launch {
+            delay(400)
+            syncNow()
+        }
+    }
+
+    // ---- Syncing -----------------------------------------------------------
+
+    suspend fun syncNow() {
+        val pb = client ?: return
+        syncLock.withLock {
+            _status.value = SyncStatus.Syncing
+            try {
+                sendOutbox(pb)
+                pull(pb)
+                retryJob?.cancel()
+                _status.value = SyncStatus.Synced(System.currentTimeMillis())
+            } catch (e: ApiException) {
+                if (e.status == 401) {
+                    _status.value = SyncStatus.NeedsSignIn
+                } else {
+                    _status.value = SyncStatus.Problem(e.serverMessage)
+                    scheduleRetry()
+                }
+            } catch (e: Exception) {
+                if (PocketBase.isOffline(e)) {
+                    _status.value = SyncStatus.Offline(store.data.value.outbox.size)
+                } else {
+                    _status.value = SyncStatus.Problem(e.message ?: e.javaClass.simpleName)
+                }
+                scheduleRetry()
+            }
+        }
+    }
+
+    /** Sends queued changes oldest first. Stops (and retries later) on network or server trouble. */
+    private fun sendOutbox(pb: PocketBase) {
+        val userId = store.syncUserId ?: return
+        while (true) {
+            val op = store.data.value.outbox.firstOrNull() ?: return
+            try {
+                send(pb, op, userId)
+                store.completeOp(op)
+            } catch (e: ApiException) {
+                when {
+                    e.status == 401 || e.status >= 500 || e.status == 429 -> throw e
+                    // The server refused this change (e.g. no longer allowed). Drop it rather than
+                    // blocking every later change; the next pull restores the server's version.
+                    else -> store.completeOp(op)
+                }
+            }
+        }
+    }
+
+    private fun send(pb: PocketBase, op: PendingOp, userId: String) {
+        when (op.kind) {
+            OpKind.DELETE -> try {
+                pb.delete(op.collection, op.id)
+            } catch (e: ApiException) {
+                if (e.status != 404) throw e // already gone, or never reached the server: fine
+            }
+
+            OpKind.UPSERT -> {
+                val bodies = Mapping.bodiesFor(store.data.value, op.collection, op.id, userId) ?: return
+                try {
+                    pb.update(op.collection, op.id, bodies.update)
+                } catch (e: ApiException) {
+                    if (e.status == 404) pb.create(op.collection, bodies.create) else throw e
+                }
+            }
+        }
+    }
+
+    private fun pull(pb: PocketBase) {
+        val lists = pb.listAll(Collections.LISTS).map(Mapping::listFrom)
+        val categories = pb.listAll(Collections.CATEGORIES).map(Mapping::categoryFrom)
+        val items = pb.listAll(Collections.ITEMS).map(Mapping::itemFrom)
+        store.applyServerSnapshot(lists, items, categories)
+    }
+
+    private fun refreshSession() {
+        val pb = client ?: return
+        val current = _session.value ?: return
+        try {
+            val record = pb.refresh().getJSONObject("record")
+            val updated = current.copy(
+                token = pb.token.orEmpty(),
+                name = record.optString("name", current.name),
+                verified = record.optBoolean("verified", current.verified),
+            )
+            sessions.save(updated)
+            _session.value = updated
+        } catch (e: ApiException) {
+            if (e.status == 401) _status.value = SyncStatus.NeedsSignIn
+        } catch (_: Exception) {
+            // Offline: keep the saved token and try again next time.
+        }
+    }
+
+    private fun scheduleRetry() {
+        if (retryJob?.isActive == true) return
+        retryJob = scope.launch {
+            delay(15_000)
+            syncNow()
+        }
+    }
+
+    // ---- Realtime ----------------------------------------------------------
+
+    private fun connectRealtime() {
+        val pb = client ?: return
+        if (realtime != null || !foreground) return
+        realtime = pb.openRealtime(
+            topics = listOf("${Collections.LISTS}/*", "${Collections.ITEMS}/*", "${Collections.CATEGORIES}/*"),
+            handleChange = { requestSync() },
+            handleClosed = {
+                realtime = null
+                if (foreground && client != null) {
+                    reconnectJob?.cancel()
+                    reconnectJob = scope.launch {
+                        delay(5_000)
+                        // Something may have changed while we weren't listening.
+                        syncNow()
+                        connectRealtime()
+                    }
+                }
+            },
+        )
+    }
+
+    private fun disconnectRealtime() {
+        reconnectJob?.cancel()
+        realtime?.cancel()
+        realtime = null
+    }
+
+    companion object {
+        @Volatile
+        private var instance: SyncEngine? = null
+
+        fun get(context: Context): SyncEngine = instance ?: synchronized(this) {
+            instance ?: SyncEngine(LarderStore.get(context), SessionStore(context)).also { instance = it }
+        }
+
+        /** "larder.jackpoint.ca" -> "https://larder.jackpoint.ca" */
+        fun normalizeUrl(input: String): String {
+            val trimmed = input.trim().trimEnd('/')
+            return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+        }
+    }
+}

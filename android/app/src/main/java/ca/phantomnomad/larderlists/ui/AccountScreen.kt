@@ -1,0 +1,286 @@
+package ca.phantomnomad.larderlists.ui
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.LarderData
+import ca.phantomnomad.larderlists.sync.ApiException
+import ca.phantomnomad.larderlists.sync.PocketBase
+import ca.phantomnomad.larderlists.sync.SessionInfo
+import ca.phantomnomad.larderlists.sync.SyncEngine
+import ca.phantomnomad.larderlists.sync.SyncStatus
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.Date
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit) {
+    val session by engine.session.collectAsState()
+    val status by engine.status.collectAsState()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Account") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val current = session
+            if (current == null) {
+                SignInForm(engine)
+            } else {
+                SignedInPanel(engine, current, status, pending = data.outbox.size)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignInForm(engine: SyncEngine) {
+    var creating by remember { mutableStateOf(false) }
+    var server by remember { mutableStateOf(engine.lastServerUrl?.removePrefix("https://").orEmpty()) }
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Text(if (creating) "Create an account" else "Sign in to sync", style = MaterialTheme.typography.titleLarge)
+    Text(
+        "Your lists sync through your own Larder Lists server, so family members can share them.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    OutlinedTextField(
+        value = server,
+        onValueChange = { server = it; error = null },
+        label = { Text("Server") },
+        placeholder = { Text("larder.example.com") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (creating) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; error = null },
+            label = { Text("Your name") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it; error = null },
+        label = { Text("Email") },
+        placeholder = { Text("name@example.com") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it; error = null },
+        label = { Text("Password") },
+        supportingText = if (creating) ({ Text("At least 8 characters") }) else null,
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+    Button(
+        onClick = {
+            error = when {
+                server.isBlank() -> "Enter your server address."
+                creating && name.isBlank() -> "Enter your name."
+                email.isBlank() -> "Enter your email."
+                password.length < 8 -> "Your password needs at least 8 characters."
+                else -> null
+            }
+            if (error == null && !busy) {
+                busy = true
+                scope.launch {
+                    try {
+                        if (creating) engine.createAccount(server, name, email, password)
+                        else engine.signIn(server, email, password)
+                    } catch (e: ApiException) {
+                        error = describe(e, creating)
+                    } catch (e: Exception) {
+                        error = if (PocketBase.isOffline(e)) {
+                            "Couldn't reach the server. Check the address and your connection."
+                        } else {
+                            e.message ?: "Something went wrong."
+                        }
+                    }
+                    busy = false
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            when {
+                busy -> "One moment…"
+                creating -> "Create account"
+                else -> "Sign in"
+            }
+        )
+    }
+    TextButton(onClick = { creating = !creating; error = null }) {
+        Text(if (creating) "I already have an account" else "Create an account")
+    }
+    Text(
+        "Lists already on this phone are added to your account when you sign in.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Turns a PocketBase error into a sentence. */
+private fun describe(e: ApiException, creating: Boolean): String {
+    if (!creating && e.status == 400) return "That email and password don't match an account on this server."
+    if (e.status == 404) return "That address doesn't look like a Larder Lists server."
+    // Validation errors look like {"data": {"email": {"message": "Value must be unique."}}}
+    val fields = runCatching { JSONObject(e.body).optJSONObject("data") }.getOrNull()
+    if (fields != null && fields.length() > 0) {
+        return fields.keys().asSequence().joinToString(" ") { key ->
+            val message = fields.optJSONObject(key)?.optString("message").orEmpty()
+            when {
+                key == "email" && message.contains("unique", ignoreCase = true) -> "There's already an account with that email."
+                else -> "${key.replaceFirstChar { it.uppercase() }}: $message"
+            }
+        }
+    }
+    return e.serverMessage
+}
+
+@Composable
+private fun SignedInPanel(engine: SyncEngine, session: SessionInfo, status: SyncStatus, pending: Int) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var confirmSignOut by remember { mutableStateOf(false) }
+    var verifyNote by remember { mutableStateOf<String?>(null) }
+
+    Text(session.name.ifBlank { session.email }, style = MaterialTheme.typography.titleLarge)
+    Text(session.email, style = MaterialTheme.typography.bodyMedium)
+    Text(
+        session.serverUrl.removePrefix("https://"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    if (!session.verified) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Verify your email", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Until you click the link we emailed you, invitations to households and shared lists can't reach you.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                verifyNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                TextButton(onClick = {
+                    scope.launch {
+                        verifyNote = try {
+                            engine.resendVerification()
+                            "Sent. Check your inbox (and spam folder)."
+                        } catch (e: Exception) {
+                            "Couldn't send it. The server may not have email set up yet."
+                        }
+                    }
+                }) { Text("Send the email again") }
+            }
+        }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    val statusText = when (status) {
+        SyncStatus.Syncing -> "Syncing…"
+        is SyncStatus.Synced -> if (status.at == 0L) "Not synced yet" else
+            "Synced at " + DateFormat.getTimeFormat(context).format(Date(status.at))
+        is SyncStatus.Offline -> "Offline. " + if (status.pending > 0) "${status.pending} changes waiting to send." else "Will sync when you're back online."
+        is SyncStatus.Problem -> "Sync problem: ${status.message}"
+        SyncStatus.NeedsSignIn -> "Your sign-in has expired. Sign out, then sign in again."
+        SyncStatus.SignedOut -> ""
+    }
+    Text(statusText, style = MaterialTheme.typography.bodyMedium)
+
+    OutlinedButton(onClick = { engine.requestSync() }, modifier = Modifier.fillMaxWidth()) { Text("Sync now") }
+    Button(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out?") },
+            text = {
+                Text(
+                    (if (pending > 0) "$pending changes haven't reached the server yet and will be lost. " else "") +
+                        "Your lists will be removed from this phone. They stay on your server."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    engine.signOut()
+                }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+        )
+    }
+}

@@ -69,7 +69,7 @@
 | `list_shares` | list → lists, user → users, role (editor/viewer) |
 | `invites` | email, household → households (optional), list → lists (optional), role, invited_by → users |
 | `categories` | household → households (optional), owner → users, name, sort_order |
-| `items` | list → lists, parent → items (optional), name, quantity, unit, note, category → categories, done, done_by → users, done_at, est_price_cents, actual_price_cents, sort_order |
+| `items` | list → lists, parent → items (optional), name, quantity (text), unit, note, category → categories, done, done_by → users, done_at, est_price_cents, actual_price_cents, sort_order |
 | `item_memory` | household → households, name_key, category → categories |
 
 Deleting a list cascades to its items, shares and invites. Deleting a parent item cascades to its sub-items.

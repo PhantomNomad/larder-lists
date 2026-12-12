@@ -15,12 +15,14 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Holds all lists in memory and saves them to a JSON file in the app's private storage.
  *
- * Temporary: this will be replaced by a Room database plus server sync. Keeping the same
- * function names here means the screens won't need to change much when that happens.
+ * When signed in ([syncUserId] set), every local change is compared with the previous state and
+ * the changed records are queued in [LarderData.outbox] for the sync engine to send.
+ * Data arriving from the server goes through [applyServerSnapshot], which never queues anything.
  */
 class LarderStore private constructor(private val file: File) {
 
@@ -30,17 +32,28 @@ class LarderStore private constructor(private val file: File) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var saveJob: Job? = null
     private val writeLock = Any()
+    private val seq = AtomicLong(_data.value.outbox.maxOfOrNull { it.seq } ?: 0L)
+
+    /** Server user id while signed in; null means local-only (nothing is queued). */
+    @Volatile
+    var syncUserId: String? = null
+
+    /** Called after every local change, so the sync engine can send it. */
+    @Volatile
+    var onLocalChange: (() -> Unit)? = null
 
     // ---- Lists -------------------------------------------------------------
 
     /** Creates a list and returns its id. Grocery lists start grouped by aisle. */
-    fun createList(name: String, type: ListType): String {
+    fun createList(name: String, type: ListType, householdId: String? = null): String {
         val list = ShoppingList(
             id = Ids.newId(),
             name = name.trim(),
             type = type,
             groupByCategory = type == ListType.GROCERY,
             createdAt = System.currentTimeMillis(),
+            ownerId = syncUserId,
+            householdId = householdId,
         )
         mutate { it.copy(lists = it.lists + list) }
         return list.id
@@ -100,8 +113,7 @@ class LarderStore private constructor(private val file: File) {
 
     /** Deletes an item and its sub-items. Returns what was removed, for Undo. */
     fun deleteItem(itemId: String): List<Item> {
-        val current = _data.value
-        val removed = current.items.filter { it.id == itemId || it.parentId == itemId }
+        val removed = _data.value.items.filter { it.id == itemId || it.parentId == itemId }
         if (removed.isEmpty()) return removed
         mutate { d -> d.copy(items = syncParents(d.items - removed.toSet())) }
         return removed
@@ -135,12 +147,120 @@ class LarderStore private constructor(private val file: File) {
         }
     }
 
-    // ---- Saving ------------------------------------------------------------
+    // ---- Sync support ------------------------------------------------------
 
-    private fun mutate(change: (LarderData) -> LarderData) {
-        _data.update(change)
+    /**
+     * First sign-in on this phone: take ownership of local lists and aisles and queue them all for upload.
+     * Local aisles whose names match aisles already on the server (from another phone) are merged
+     * into those instead of being uploaded twice.
+     */
+    fun adopt(userId: String, serverPersonalCategories: List<Category>) {
+        syncUserId = userId
+        _data.update { d ->
+            val serverByName = serverPersonalCategories.associateBy { nameKey(it.name) }
+            val remap = mutableMapOf<String, String>()
+            val keptCategories = d.categories.filter { c ->
+                val match = if (c.householdId == null) serverByName[nameKey(c.name)] else null
+                if (match != null) remap[c.id] = match.id
+                match == null
+            }.map { if (it.ownerId == null) it.copy(ownerId = userId) else it }
+
+            val lists = d.lists.map { if (it.ownerId == null) it.copy(ownerId = userId) else it }
+            val items = d.items.map { item ->
+                val newCategory = item.categoryId?.let { remap[it] }
+                if (newCategory != null) item.copy(categoryId = newCategory) else item
+            }
+            val memory = d.itemMemory.mapValues { (_, categoryId) -> remap[categoryId] ?: categoryId }
+
+            var outbox = d.outbox
+            keptCategories.forEach { outbox = enqueue(outbox, Collections.CATEGORIES, it.id, OpKind.UPSERT) }
+            lists.forEach { outbox = enqueue(outbox, Collections.LISTS, it.id, OpKind.UPSERT) }
+            items.sortedBy { if (it.parentId == null) 0 else 1 }
+                .forEach { outbox = enqueue(outbox, Collections.ITEMS, it.id, OpKind.UPSERT) }
+
+            d.copy(categories = keptCategories, lists = lists, items = items, itemMemory = memory, outbox = outbox)
+        }
         scheduleSave()
     }
+
+    /**
+     * Replaces local data with what the server has, except records with changes still waiting to be
+     * sent: those keep their local version. Records gone from the server are removed locally.
+     */
+    fun applyServerSnapshot(lists: List<ShoppingList>, items: List<Item>, categories: List<Category>) {
+        _data.update { d ->
+            fun <T> merge(collection: String, local: List<T>, server: List<T>, id: (T) -> String): List<T> {
+                val pending = d.outbox.filter { it.collection == collection }.associateBy { it.id }
+                val fromServer = server.filter { pending[id(it)] == null }
+                val keptLocal = local.filter { pending[id(it)]?.kind == OpKind.UPSERT }
+                return fromServer + keptLocal
+            }
+            d.copy(
+                lists = merge(Collections.LISTS, d.lists, lists) { it.id },
+                items = merge(Collections.ITEMS, d.items, items) { it.id },
+                categories = merge(Collections.CATEGORIES, d.categories, categories) { it.id },
+            )
+        }
+        scheduleSave()
+    }
+
+    /** Marks an op as sent, unless it was touched again while the request was in flight. */
+    fun completeOp(op: PendingOp) {
+        _data.update { d ->
+            d.copy(outbox = d.outbox.filterNot { it.collection == op.collection && it.id == op.id && it.seq == op.seq })
+        }
+        scheduleSave()
+    }
+
+    /** Sign-out: forget everything on this phone (it stays on the server). */
+    fun resetLocal() {
+        syncUserId = null
+        saveJob?.cancel()
+        _data.value = freshData()
+        flush()
+    }
+
+    private fun mutate(change: (LarderData) -> LarderData) {
+        val signedIn = syncUserId != null
+        _data.update { old ->
+            val new = change(old)
+            if (signedIn) new.copy(outbox = queueChanges(old, new)) else new
+        }
+        scheduleSave()
+        onLocalChange?.invoke()
+    }
+
+    /** Compares two states and queues an op for every added, changed or removed record. */
+    private fun queueChanges(old: LarderData, new: LarderData): List<PendingOp> {
+        var outbox = new.outbox
+        fun <T> diff(collection: String, before: List<T>, after: List<T>, id: (T) -> String) {
+            val beforeById = before.associateBy(id)
+            val afterIds = after.map(id).toSet()
+            for (record in after) {
+                if (beforeById[id(record)] != record) outbox = enqueue(outbox, collection, id(record), OpKind.UPSERT)
+            }
+            for (record in before) {
+                if (id(record) !in afterIds) outbox = enqueue(outbox, collection, id(record), OpKind.DELETE)
+            }
+        }
+        diff(Collections.CATEGORIES, old.categories, new.categories) { it.id }
+        diff(Collections.LISTS, old.lists, new.lists) { it.id }
+        // Parents before sub-items, so a parent always reaches the server first.
+        diff(Collections.ITEMS, old.items, new.items.sortedBy { if (it.parentId == null) 0 else 1 }) { it.id }
+        return outbox
+    }
+
+    /**
+     * Adds an op, or updates the existing op for the same record *in place*. Keeping its place
+     * matters: a parent queued before its sub-items must still be sent before them.
+     */
+    private fun enqueue(outbox: List<PendingOp>, collection: String, id: String, kind: OpKind): List<PendingOp> {
+        val op = PendingOp(collection, id, kind, seq.incrementAndGet())
+        val index = outbox.indexOfFirst { it.collection == collection && it.id == id }
+        return if (index < 0) outbox + op else outbox.toMutableList().also { it[index] = op }
+    }
+
+    // ---- Saving ------------------------------------------------------------
 
     /** Waits a moment so a burst of changes (typing several sub-items) becomes one write. */
     private fun scheduleSave() {
@@ -185,7 +305,7 @@ class LarderStore private constructor(private val file: File) {
     )
 
     companion object {
-        private const val FORMAT_VERSION = 1
+        private const val FORMAT_VERSION = 2
 
         @Volatile
         private var instance: LarderStore? = null
@@ -204,6 +324,8 @@ class LarderStore private constructor(private val file: File) {
                         put("type", l.type.name)
                         put("groupByCategory", l.groupByCategory)
                         put("createdAt", l.createdAt)
+                        put("ownerId", l.ownerId ?: JSONObject.NULL)
+                        put("householdId", l.householdId ?: JSONObject.NULL)
                     })
                 }
             })
@@ -213,6 +335,8 @@ class LarderStore private constructor(private val file: File) {
                         put("id", c.id)
                         put("name", c.name)
                         put("sortOrder", c.sortOrder)
+                        put("householdId", c.householdId ?: JSONObject.NULL)
+                        put("ownerId", c.ownerId ?: JSONObject.NULL)
                     })
                 }
             })
@@ -234,12 +358,22 @@ class LarderStore private constructor(private val file: File) {
             put("itemMemory", JSONObject().apply {
                 d.itemMemory.forEach { (k, v) -> put(k, v) }
             })
+            put("outbox", JSONArray().apply {
+                d.outbox.forEach { op ->
+                    put(JSONObject().apply {
+                        put("collection", op.collection)
+                        put("id", op.id)
+                        put("kind", op.kind.name)
+                        put("seq", op.seq)
+                    })
+                }
+            })
         }
 
-        private fun fromJson(o: JSONObject): LarderData {
-            fun JSONObject.nullableString(key: String): String? =
-                if (!has(key) || isNull(key)) null else getString(key)
+        private fun JSONObject.nullableString(key: String): String? =
+            if (!has(key) || isNull(key)) null else getString(key)
 
+        private fun fromJson(o: JSONObject): LarderData {
             val lists = o.optJSONArray("lists").objects().map { l ->
                 ShoppingList(
                     id = l.getString("id"),
@@ -247,10 +381,18 @@ class LarderStore private constructor(private val file: File) {
                     type = runCatching { ListType.valueOf(l.getString("type")) }.getOrDefault(ListType.GENERAL),
                     groupByCategory = l.optBoolean("groupByCategory", true),
                     createdAt = l.optLong("createdAt", 0L),
+                    ownerId = l.nullableString("ownerId"),
+                    householdId = l.nullableString("householdId"),
                 )
             }
             val categories = o.optJSONArray("categories").objects().map { c ->
-                Category(c.getString("id"), c.getString("name"), c.optInt("sortOrder", 0))
+                Category(
+                    id = c.getString("id"),
+                    name = c.getString("name"),
+                    sortOrder = c.optInt("sortOrder", 0),
+                    householdId = c.nullableString("householdId"),
+                    ownerId = c.nullableString("ownerId"),
+                )
             }
             val items = o.optJSONArray("items").objects().map { i ->
                 Item(
@@ -269,7 +411,11 @@ class LarderStore private constructor(private val file: File) {
             o.optJSONObject("itemMemory")?.let { m ->
                 m.keys().forEach { k -> memory[k] = m.getString(k) }
             }
-            return LarderData(lists, categories, items, memory)
+            val outbox = o.optJSONArray("outbox").objects().mapNotNull { op ->
+                val kind = runCatching { OpKind.valueOf(op.getString("kind")) }.getOrNull() ?: return@mapNotNull null
+                PendingOp(op.getString("collection"), op.getString("id"), kind, op.optLong("seq", 0L))
+            }
+            return LarderData(lists, categories, items, memory, outbox)
         }
 
         private fun JSONArray?.objects(): List<JSONObject> =
