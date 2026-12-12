@@ -28,6 +28,17 @@ function exists(app, collection, filter, params) {
   }
 }
 
+function isMember(app, householdId, userId) {
+  return exists(app, "household_members", "household = {:h} && user = {:u}", { h: householdId, u: userId });
+}
+
+// Copy the person's display name and email onto a membership or share record.
+function setPerson(record, user) {
+  record.set("user", user.id);
+  record.set("name", user.get("name"));
+  record.set("email", user.email());
+}
+
 // Turn one invite into a household membership or list share for `user`, then delete it.
 function claimInvite(app, invite, user) {
   const householdId = invite.get("household");
@@ -37,7 +48,7 @@ function claimInvite(app, invite, user) {
     if (!exists(app, "household_members", "household = {:h} && user = {:u}", { h: householdId, u: user.id })) {
       const m = new Record(app.findCollectionByNameOrId("household_members"));
       m.set("household", householdId);
-      m.set("user", user.id);
+      setPerson(m, user);
       m.set("role", "member");
       app.save(m);
     }
@@ -45,7 +56,7 @@ function claimInvite(app, invite, user) {
     if (!exists(app, "list_shares", "list = {:l} && user = {:u}", { l: listId, u: user.id })) {
       const s = new Record(app.findCollectionByNameOrId("list_shares"));
       s.set("list", listId);
-      s.set("user", user.id);
+      setPerson(s, user);
       s.set("role", invite.get("role") === "viewer" ? "viewer" : "editor");
       app.save(s);
     }
@@ -64,4 +75,4 @@ function claimAllFor(app, user) {
   }
 }
 
-module.exports = { DEFAULT_CATEGORIES, claimInvite, claimAllFor };
+module.exports = { DEFAULT_CATEGORIES, claimInvite, claimAllFor, isMember, setPerson };
