@@ -92,6 +92,13 @@ fun ListScreen(
     val categories = data.categoriesFor(list)
     val sections = buildSections(topLevel, categories, list.groupByCategory)
 
+    /** Aisle for a name: what this household filed it under before, else the built-in word list. */
+    fun suggestAisle(name: String): String? {
+        data.itemMemory[nameKey(name)]?.takeIf { id -> categories.any { it.id == id } }?.let { return it }
+        val aisleName = Emoji.suggestAisleName(name) ?: return null
+        return categories.firstOrNull { nameKey(it.name) == nameKey(aisleName) }?.id
+    }
+
     var expanded by remember(list.id) { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<Item?>(null) }
     var adding by remember { mutableStateOf<String?>(null) }
@@ -225,7 +232,8 @@ fun ListScreen(
         ItemDetailsDialog(
             initial = item,
             initialName = item.name,
-            initialCategoryId = item.categoryId,
+            // An item with no aisle yet gets a suggestion, so older items can be filed by opening and saving.
+            initialCategoryId = item.categoryId ?: if (item.parentId == null) suggestAisle(item.name) else null,
             children = childrenOf[item.id].orEmpty(),
             categories = categories,
             suggestIcon = { null },
@@ -250,7 +258,7 @@ fun ListScreen(
             children = emptyList(),
             categories = categories,
             suggestIcon = { typed -> data.iconMemory[nameKey(typed)] ?: Emoji.suggest(typed) },
-            suggestAisle = { typed -> data.itemMemory[nameKey(typed)]?.takeIf { id -> categories.any { it.id == id } } },
+            suggestAisle = { typed -> suggestAisle(typed) },
             onDismiss = { adding = null },
             onSave = { d ->
                 store.saveItem(list.id, null, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames)

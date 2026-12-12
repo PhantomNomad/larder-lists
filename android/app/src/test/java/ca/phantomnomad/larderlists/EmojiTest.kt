@@ -45,3 +45,34 @@ class EmojiTest {
         assertEquals("", Emoji.forItem(plain, null))
     }
 }
+
+class AisleSuggestionTest {
+
+    @Test
+    fun suggestsTheUsualAisle() {
+        assertEquals("Produce", Emoji.suggestAisleName("Carrots"))
+        assertEquals("Produce", Emoji.suggestAisleName("Bagged salad"))
+        assertEquals("Dairy and Eggs", Emoji.suggestAisleName("2% milk"))
+        assertEquals("Pet", Emoji.suggestAisleName("Cat food"))
+        assertEquals("Produce", Emoji.suggestAisleName("Blueberries"))
+    }
+
+    @Test
+    fun lastWordWins() {
+        assertEquals("Canned and Dry Goods", Emoji.suggestAisleName("Chicken soup"))
+        assertEquals("Beverages", Emoji.suggestAisleName("Iced tea"))
+    }
+
+    @Test
+    fun frozenOverridesTheAisle() {
+        assertEquals("Frozen", Emoji.suggestAisleName("Frozen peas"))
+        assertEquals("🫛", Emoji.suggest("Frozen peas"))
+        assertEquals("Frozen", Emoji.suggestAisleName("Frozen dinners"))
+    }
+
+    @Test
+    fun giftsHaveNoAisle() {
+        assertEquals(null, Emoji.suggestAisleName("Board game"))
+        assertEquals("🎲", Emoji.suggest("Board game"))
+    }
+}
