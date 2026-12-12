@@ -10,7 +10,7 @@ docker compose up -d --build
 docker compose logs -f larder     # watch the first start; migrations run automatically
 ```
 
-Before the first build, check the [PocketBase releases](https://github.com/pocketbase/pocketbase/releases) and set `PB_VERSION` in the `Dockerfile` to the latest. The image builds for `amd64` or `arm64` (64-bit Raspberry Pi OS) automatically.
+The `Dockerfile` pins a PocketBase version (`PB_VERSION`) and checks the download against the published checksums. PocketBase moved off GitHub in October 2026: check for newer versions at [ganigeorgiev.com/pocketbase/pocketbase/releases](https://ganigeorgiev.com/pocketbase/pocketbase/releases), then rebuild with `docker compose build --pull`. The image builds for `amd64` or `arm64` (64-bit Raspberry Pi OS) automatically.
 
 ## First-time setup
 
