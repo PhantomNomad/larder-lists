@@ -1,6 +1,13 @@
 package ca.phantomnomad.larderlists.ui
 
 import androidx.compose.foundation.clickable
+import ca.phantomnomad.larderlists.ui.theme.larderBarColors
+import ca.phantomnomad.larderlists.domain.Emoji
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +27,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +113,7 @@ fun ListScreen(
         topBar = {
             TopAppBar(
                 title = { Text(list.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = larderBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
@@ -154,20 +161,24 @@ fun ListScreen(
                 .consumeWindowInsets(padding)
                 .imePadding()
         ) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            val card = MaterialTheme.colorScheme.surfaceContainerLowest
+            val aisles = categories.associateBy { it.id }
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
+            ) {
                 if (topLevel.isEmpty()) {
-                    item(key = "empty") {
-                        Text(
-                            "Tap Add item to start your list.",
-                            modifier = Modifier.padding(24.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    item(key = "empty") { EmptyList() }
                 }
                 for (section in sections) {
                     val title = section.title
                     if (title != null) {
-                        item(key = "header-${section.categoryId ?: "none"}") { SectionHeader(title) }
+                        item(key = "header-${section.categoryId ?: "none"}") {
+                            SectionHeader(
+                                emoji = section.categoryId?.let { Emoji.forAisle(aisles[it]) } ?: "🧺",
+                                title = title,
+                            )
+                        }
                     }
                     for (parent in section.items) {
                         val kids = childrenOf[parent.id].orEmpty()
@@ -175,8 +186,10 @@ fun ListScreen(
                         item(key = parent.id) {
                             ItemRow(
                                 item = parent,
+                                emoji = Emoji.forItem(parent, parent.categoryId?.let { aisles[it] }),
                                 kids = kids,
                                 expanded = isOpen,
+                                modifier = Modifier.cardPiece(if (isOpen) CardPiece.TOP else CardPiece.SINGLE, card),
                                 onToggle = { store.replaceItems(toggleParent(parent, kids)) },
                                 onEdit = { editing = parent },
                                 onExpand = { expanded = if (isOpen) expanded - parent.id else expanded + parent.id },
@@ -187,6 +200,7 @@ fun ListScreen(
                                 item(key = kid.id) {
                                     SubItemRow(
                                         item = kid,
+                                        modifier = Modifier.cardPiece(CardPiece.MIDDLE, card),
                                         onToggle = { store.replaceItems(toggleChild(parent, kids, kid)) },
                                         onEdit = { editing = kid },
                                     )
@@ -195,7 +209,7 @@ fun ListScreen(
                             item(key = "add-${parent.id}") {
                                 AddField(
                                     placeholder = "Add to ${parent.name}",
-                                    indent = true,
+                                    modifier = Modifier.cardPiece(CardPiece.BOTTOM, card),
                                     onAdd = { store.addItem(list.id, parent.id, it) },
                                 )
                             }
@@ -203,7 +217,6 @@ fun ListScreen(
                     }
                 }
             }
-            HorizontalDivider()
             AddItemButton(onClick = { adding = "" })
         }
     }
@@ -215,9 +228,11 @@ fun ListScreen(
             initialCategoryId = item.categoryId,
             children = childrenOf[item.id].orEmpty(),
             categories = categories,
+            suggestIcon = { null },
+            suggestAisle = { null },
             onDismiss = { editing = null },
             onSave = { d ->
-                store.saveItem(list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.keepChildIds, d.newChildNames)
+                store.saveItem(list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames)
                 editing = null
             },
             onDelete = {
@@ -234,9 +249,11 @@ fun ListScreen(
             initialCategoryId = data.itemMemory[nameKey(name)],
             children = emptyList(),
             categories = categories,
+            suggestIcon = { typed -> data.iconMemory[nameKey(typed)] ?: Emoji.suggest(typed) },
+            suggestAisle = { typed -> data.itemMemory[nameKey(typed)]?.takeIf { id -> categories.any { it.id == id } } },
             onDismiss = { adding = null },
             onSave = { d ->
-                store.saveItem(list.id, null, d.name, d.quantity, d.note, d.categoryId, d.keepChildIds, d.newChildNames)
+                store.saveItem(list.id, null, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames)
                 adding = null
             },
             onDelete = null,
@@ -263,16 +280,39 @@ fun ListScreen(
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
+private fun EmptyList() {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 64.dp, start = 24.dp, end = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        EmojiBadge("🧺", size = 72.dp)
+        Spacer(Modifier.height(16.dp))
+        Text("Nothing on this list yet", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Tap Add item to start.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
-private fun Item.label(): String = if (quantity.isBlank()) name else "$name ($quantity)"
+@Composable
+private fun SectionHeader(emoji: String, title: String) {
+    Row(
+        Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(emoji, style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
 
 private fun CheckState.toToggleable(): ToggleableState = when (this) {
     CheckState.NONE -> ToggleableState.Off
@@ -283,8 +323,10 @@ private fun CheckState.toToggleable(): ToggleableState = when (this) {
 @Composable
 private fun ItemRow(
     item: Item,
+    emoji: String,
     kids: List<Item>,
     expanded: Boolean,
+    modifier: Modifier,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
     onExpand: () -> Unit,
@@ -294,23 +336,41 @@ private fun ItemRow(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 4.dp),
+            .heightIn(min = 60.dp)
+            .padding(start = 2.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TriStateCheckbox(state = state.toToggleable(), onClick = onToggle)
-        Text(
-            text = item.label(),
-            style = MaterialTheme.typography.bodyLarge,
-            textDecoration = if (bought) TextDecoration.LineThrough else null,
-            color = if (bought) muted else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
+        Row(
+            Modifier
                 .weight(1f)
                 .clickable(onClick = onEdit)
-                .padding(vertical = 14.dp),
-        )
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EmojiBadge(emoji)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textDecoration = if (bought) TextDecoration.LineThrough else null,
+                    color = if (bought) muted else MaterialTheme.colorScheme.onSurface,
+                )
+                val details = listOf(item.quantity, item.note).filter { it.isNotBlank() }.joinToString(" · ")
+                if (details.isNotEmpty()) {
+                    Text(
+                        details,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
         if (kids.isNotEmpty()) {
             Text(
                 text = "${kids.count { it.done }}/${kids.size}",
@@ -322,7 +382,7 @@ private fun ItemRow(
             Icon(
                 painterResource(R.drawable.ic_expand_more),
                 contentDescription = if (expanded) "Collapse ${item.name}" else "Expand ${item.name}",
-                tint = if (kids.isEmpty()) muted.copy(alpha = 0.45f) else muted,
+                tint = if (kids.isEmpty()) muted.copy(alpha = 0.4f) else muted,
                 modifier = Modifier.rotate(if (expanded) 0f else -90f),
             )
         }
@@ -330,55 +390,56 @@ private fun ItemRow(
 }
 
 @Composable
-private fun SubItemRow(item: Item, onToggle: () -> Unit, onEdit: () -> Unit) {
+private fun SubItemRow(item: Item, modifier: Modifier, onToggle: () -> Unit, onEdit: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 44.dp)
             .padding(start = SubItemIndent, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = item.done, onCheckedChange = { onToggle() })
         Text(
-            text = item.label(),
+            text = if (item.quantity.isBlank()) item.name else "${item.name}  ·  ${item.quantity}",
             style = MaterialTheme.typography.bodyMedium,
             textDecoration = if (item.done) TextDecoration.LineThrough else null,
-            color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            color = if (item.done) muted else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .weight(1f)
                 .clickable(onClick = onEdit)
-                .padding(vertical = 12.dp),
+                .padding(vertical = 10.dp),
         )
     }
 }
 
-/** Full-width button at the bottom of the list that opens the Add item box. */
+/** The terracotta button at the bottom of the list that opens the Add item box. */
 @Composable
 private fun AddItemButton(onClick: () -> Unit) {
-    Row(
-        Modifier
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.tertiary,
+            contentColor = MaterialTheme.colorScheme.onTertiary,
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .height(52.dp),
     ) {
-        Icon(
-            painterResource(R.drawable.ic_add),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(16.dp))
-        Text("Add item", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(R.drawable.ic_add), contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text("Add item", style = MaterialTheme.typography.titleMedium)
     }
 }
 
 /**
- * Text field that adds an entry when Enter is pressed and stays focused,
- * so several items or sub-items can be typed in a row.
+ * The quick field under an expanded item: adds a sub-item when Enter is pressed and stays
+ * focused, so several can be typed in a row.
  */
 @Composable
-private fun AddField(placeholder: String, indent: Boolean, onAdd: (String) -> Unit) {
+private fun AddField(placeholder: String, modifier: Modifier, onAdd: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
 
     fun submit() {
@@ -389,9 +450,9 @@ private fun AddField(placeholder: String, indent: Boolean, onAdd: (String) -> Un
     }
 
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .padding(start = if (indent) SubItemIndent else 4.dp, end = 8.dp),
+            .padding(start = SubItemIndent, end = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.width(12.dp))

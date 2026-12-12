@@ -107,6 +107,7 @@ class LarderStore private constructor(private val file: File) {
         quantity: String,
         note: String,
         categoryId: String?,
+        icon: String,
         keepChildIds: Set<String>,
         newChildNames: List<String>,
     ) = mutate { d ->
@@ -118,6 +119,7 @@ class LarderStore private constructor(private val file: File) {
                 quantity = quantity,
                 note = note,
                 categoryId = if (isSubItem) e.categoryId else categoryId,
+                icon = if (isSubItem) e.icon else icon,
             )
         } ?: Item(
             id = Ids.newId(),
@@ -127,6 +129,7 @@ class LarderStore private constructor(private val file: File) {
             categoryId = categoryId,
             quantity = quantity,
             note = note,
+            icon = icon,
             sortOrder = (d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L) + 1,
         )
 
@@ -140,11 +143,14 @@ class LarderStore private constructor(private val file: File) {
             }
         }
 
+        val key = nameKey(name)
         val memory = if (isSubItem) d.itemMemory else {
-            val key = nameKey(name)
             if (categoryId != null) d.itemMemory + (key to categoryId) else d.itemMemory - key
         }
-        d.copy(items = syncParents(items), itemMemory = memory)
+        val icons = if (isSubItem) d.iconMemory else {
+            if (icon.isNotBlank()) d.iconMemory + (key to icon) else d.iconMemory - key
+        }
+        d.copy(items = syncParents(items), itemMemory = memory, iconMemory = icons)
     }
 
     /** Saves edited items, replacing the stored copies with the same ids. */
@@ -353,11 +359,13 @@ class LarderStore private constructor(private val file: File) {
     }
 
     private fun freshData() = LarderData(
-        categories = DEFAULT_CATEGORIES.mapIndexed { i, name -> Category(Ids.newId(), name, (i + 1) * 10) },
+        categories = DEFAULT_CATEGORIES.mapIndexed { i, (name, icon) ->
+            Category(Ids.newId(), name, (i + 1) * 10, icon = icon)
+        },
     )
 
     companion object {
-        private const val FORMAT_VERSION = 2
+        private const val FORMAT_VERSION = 3
 
         @Volatile
         private var instance: LarderStore? = null
@@ -389,6 +397,7 @@ class LarderStore private constructor(private val file: File) {
                         put("sortOrder", c.sortOrder)
                         put("householdId", c.householdId ?: JSONObject.NULL)
                         put("ownerId", c.ownerId ?: JSONObject.NULL)
+                        put("icon", c.icon)
                     })
                 }
             })
@@ -404,11 +413,15 @@ class LarderStore private constructor(private val file: File) {
                         put("note", i.note)
                         put("done", i.done)
                         put("sortOrder", i.sortOrder)
+                        put("icon", i.icon)
                     })
                 }
             })
             put("itemMemory", JSONObject().apply {
                 d.itemMemory.forEach { (k, v) -> put(k, v) }
+            })
+            put("iconMemory", JSONObject().apply {
+                d.iconMemory.forEach { (k, v) -> put(k, v) }
             })
             put("outbox", JSONArray().apply {
                 d.outbox.forEach { op ->
@@ -444,6 +457,7 @@ class LarderStore private constructor(private val file: File) {
                     sortOrder = c.optInt("sortOrder", 0),
                     householdId = c.nullableString("householdId"),
                     ownerId = c.nullableString("ownerId"),
+                    icon = c.optString("icon", ""),
                 )
             }
             val items = o.optJSONArray("items").objects().map { i ->
@@ -457,17 +471,22 @@ class LarderStore private constructor(private val file: File) {
                     note = i.optString("note", ""),
                     done = i.optBoolean("done", false),
                     sortOrder = i.optLong("sortOrder", 0L),
+                    icon = i.optString("icon", ""),
                 )
             }
             val memory = mutableMapOf<String, String>()
             o.optJSONObject("itemMemory")?.let { m ->
                 m.keys().forEach { k -> memory[k] = m.getString(k) }
             }
+            val icons = mutableMapOf<String, String>()
+            o.optJSONObject("iconMemory")?.let { m ->
+                m.keys().forEach { k -> icons[k] = m.getString(k) }
+            }
             val outbox = o.optJSONArray("outbox").objects().mapNotNull { op ->
                 val kind = runCatching { OpKind.valueOf(op.getString("kind")) }.getOrNull() ?: return@mapNotNull null
                 PendingOp(op.getString("collection"), op.getString("id"), kind, op.optLong("seq", 0L))
             }
-            return LarderData(lists, categories, items, memory, outbox)
+            return LarderData(lists, categories, items, memory, icons, outbox)
         }
 
         private fun JSONArray?.objects(): List<JSONObject> =

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.LarderLists" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/larder_dark_background</item>
+    </style>
+
+    <style name="Theme.LarderLists.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/larder_green</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/larder_cream</item>
+        <item name="postSplashScreenTheme">@style/Theme.LarderLists</item>
+    </style>
+</resources>

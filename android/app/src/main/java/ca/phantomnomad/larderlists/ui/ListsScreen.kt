@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,10 +19,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -43,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.ListType
+import ca.phantomnomad.larderlists.data.ShoppingList
+import ca.phantomnomad.larderlists.ui.theme.larderBarColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +59,7 @@ fun ListsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Larder Lists") },
+                colors = larderBarColors(),
                 actions = {
                     IconButton(onClick = onAccount) {
                         Icon(painterResource(R.drawable.ic_account), contentDescription = "Account and sync")
@@ -66,7 +68,11 @@ fun ListsScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showNewList = true }) {
+            FloatingActionButton(
+                onClick = { showNewList = true },
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary,
+            ) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = "New list")
             }
         },
@@ -74,27 +80,26 @@ fun ListsScreen(
         if (data.lists.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmojiBadge("🧺", size = 72.dp)
+                    Spacer(Modifier.height(16.dp))
                     Text("Start your first list", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Groceries, gifts, or anything else you shop for together.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = { showNewList = true }) { Text("Create list") }
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp),
+            ) {
                 items(data.lists.sortedBy { it.createdAt }, key = { it.id }) { list ->
-                    val topLevel = data.items.filter { it.listId == list.id && it.parentId == null }
-                    val left = topLevel.count { !it.done }
-                    val summary = when {
-                        topLevel.isEmpty() -> "Empty"
-                        left == 0 -> "All bought"
-                        else -> "$left to buy"
-                    }
-                    ListItem(
-                        headlineContent = { Text(list.name) },
-                        supportingContent = { Text("${list.type.label()} · $summary") },
-                        modifier = Modifier.clickable { onOpen(list.id) },
-                    )
-                    HorizontalDivider()
+                    ListCard(list, data, onClick = { onOpen(list.id) })
                 }
             }
         }
@@ -109,6 +114,48 @@ fun ListsScreen(
             },
         )
     }
+}
+
+/** One list on the home screen: type emoji, name, what's left, and a progress bar. */
+@Composable
+private fun ListCard(list: ShoppingList, data: LarderData, onClick: () -> Unit) {
+    val topLevel = data.items.filter { it.listId == list.id && it.parentId == null }
+    val bought = topLevel.count { it.done }
+    val left = topLevel.size - bought
+    val summary = when {
+        topLevel.isEmpty() -> "Empty"
+        left == 0 -> "All bought"
+        else -> "$left to buy"
+    }
+    Row(
+        Modifier
+            .cardPiece(CardPiece.SINGLE, MaterialTheme.colorScheme.surfaceContainerLowest)
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EmojiBadge(list.type.emoji(), size = 40.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(list.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${list.type.label()} · $summary",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (topLevel.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                ProgressBar(bought.toFloat() / topLevel.size)
+            }
+        }
+    }
+}
+
+fun ListType.emoji(): String = when (this) {
+    ListType.GROCERY -> "🛒"
+    ListType.GIFT -> "🎁"
+    ListType.GENERAL -> "📝"
 }
 
 fun ListType.label(): String = when (this) {
@@ -147,7 +194,7 @@ private fun NewListDialog(onDismiss: () -> Unit, onCreate: (String, ListType) ->
                     ) {
                         RadioButton(selected = type == option, onClick = null)
                         Spacer(Modifier.width(12.dp))
-                        Text(option.label())
+                        Text("${option.emoji()}  ${option.label()}")
                     }
                 }
             }

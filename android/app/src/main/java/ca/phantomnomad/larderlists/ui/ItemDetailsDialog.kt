@@ -1,6 +1,13 @@
 package ca.phantomnomad.larderlists.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import ca.phantomnomad.larderlists.domain.Emoji
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +53,7 @@ data class ItemDetails(
     val quantity: String,
     val note: String,
     val categoryId: String?,
+    val icon: String,
     /** Existing sub-items to keep (any not listed were removed). */
     val keepChildIds: Set<String>,
     /** New sub-items to add, in order. */
@@ -63,6 +71,9 @@ fun ItemDetailsDialog(
     initialCategoryId: String?,
     children: List<Item>,
     categories: List<Category>,
+    /** Emoji and aisle to suggest for a name while adding (from memory, then the built-in list). */
+    suggestIcon: (String) -> String?,
+    suggestAisle: (String) -> String?,
     onDismiss: () -> Unit,
     onSave: (ItemDetails) -> Unit,
     onDelete: (() -> Unit)?,
@@ -73,6 +84,11 @@ fun ItemDetailsDialog(
     var quantity by remember(key) { mutableStateOf(initial?.quantity.orEmpty()) }
     var note by remember(key) { mutableStateOf(initial?.note.orEmpty()) }
     var categoryId by remember(key) { mutableStateOf(initial?.categoryId ?: initialCategoryId) }
+    var icon by remember(key) { mutableStateOf(initial?.icon.orEmpty()) }
+    // Once the user picks an icon or aisle themselves, stop suggesting while they type.
+    var iconChosen by remember(key) { mutableStateOf(initial != null) }
+    var aisleChosen by remember(key) { mutableStateOf(initial != null) }
+    var pickerOpen by remember { mutableStateOf(false) }
     var removedChildIds by remember(key) { mutableStateOf(setOf<String>()) }
     var newChildren by remember(key) { mutableStateOf(listOf<String>()) }
     var subText by remember(key) { mutableStateOf("") }
@@ -112,21 +128,39 @@ fun ItemDetailsDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it; nameError = false },
-                    label = { Text("Name") },
-                    isError = nameError,
-                    supportingText = if (nameError) ({ Text("Enter a name.") }) else null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = ImeAction.Next,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(nameFocus),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!isSubItem) {
+                        val shown = icon.ifBlank { Emoji.forAisle(categories.find { it.id == categoryId }) }
+                        Box(
+                            Modifier
+                                .padding(end = 12.dp)
+                                .clip(CircleShape)
+                                .clickable { pickerOpen = true }
+                        ) {
+                            EmojiBadge(shown, size = 52.dp)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            nameError = false
+                            if (!iconChosen) icon = suggestIcon(it).orEmpty()
+                            if (!aisleChosen) suggestAisle(it)?.let { aisle -> categoryId = aisle }
+                        },
+                        label = { Text("Name") },
+                        isError = nameError,
+                        supportingText = if (nameError) ({ Text("Enter a name.") }) else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(nameFocus),
+                    )
+                }
                 OutlinedTextField(
                     value = quantity,
                     onValueChange = { quantity = it },
@@ -137,7 +171,8 @@ fun ItemDetailsDialog(
                 )
 
                 if (!isSubItem) {
-                    val aisleName = categories.find { it.id == categoryId }?.name ?: "None"
+                    val aisle = categories.find { it.id == categoryId }
+                    val aisleName = aisle?.let { "${Emoji.forAisle(it)}  ${it.name}" } ?: "None"
                     Box {
                         OutlinedButton(onClick = { aisleMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("Aisle: $aisleName")
@@ -145,12 +180,12 @@ fun ItemDetailsDialog(
                         DropdownMenu(expanded = aisleMenuOpen, onDismissRequest = { aisleMenuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text("None") },
-                                onClick = { categoryId = null; aisleMenuOpen = false },
+                                onClick = { categoryId = null; aisleChosen = true; aisleMenuOpen = false },
                             )
                             for (category in categories.sortedBy { it.sortOrder }) {
                                 DropdownMenuItem(
-                                    text = { Text(category.name) },
-                                    onClick = { categoryId = category.id; aisleMenuOpen = false },
+                                    text = { Text("${Emoji.forAisle(category)}  ${category.name}") },
+                                    onClick = { categoryId = category.id; aisleChosen = true; aisleMenuOpen = false },
                                 )
                             }
                         }
@@ -212,6 +247,7 @@ fun ItemDetailsDialog(
                             quantity = quantity.trim(),
                             note = note.trim(),
                             categoryId = if (isSubItem) initial?.categoryId else categoryId,
+                            icon = if (isSubItem) initial?.icon.orEmpty() else icon,
                             keepChildIds = children.map { it.id }.toSet() - removedChildIds,
                             newChildNames = if (pendingSub.isEmpty()) newChildren else newChildren + pendingSub,
                         )
@@ -226,6 +262,73 @@ fun ItemDetailsDialog(
                 }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
+        },
+    )
+
+    if (pickerOpen) {
+        EmojiPicker(
+            onPick = { picked ->
+                icon = picked
+                iconChosen = true
+                pickerOpen = false
+            },
+            onDismiss = { pickerOpen = false },
+        )
+    }
+}
+
+/**
+ * A grid of grocery and household emoji, plus a box for typing any emoji from the keyboard.
+ * Picking "Use aisle icon" clears the item's own emoji so it shows its aisle's instead.
+ */
+@Composable
+private fun EmojiPicker(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose an icon") },
+        text = {
+            Column {
+                // Plain rows rather than a lazy grid: lazy layouts can't be measured inside a dialog.
+                Column(
+                    Modifier
+                        .height(280.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    for (row in Emoji.picker.chunked(6)) {
+                        Row {
+                            for (emoji in row) {
+                                Box(
+                                    Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onPick(emoji) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(emoji, fontSize = 24.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it.take(16) },
+                    label = { Text("Or type any emoji") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (typed.isNotBlank()) onPick(typed.trim()) else onDismiss() }) {
+                Text(if (typed.isNotBlank()) "Use typed emoji" else "Close")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onPick("") }) { Text("Use aisle icon") }
         },
     )
 }

@@ -49,6 +49,7 @@ import ca.phantomnomad.larderlists.sync.PocketBase
 import ca.phantomnomad.larderlists.sync.SessionInfo
 import ca.phantomnomad.larderlists.sync.SyncEngine
 import ca.phantomnomad.larderlists.sync.SyncStatus
+import ca.phantomnomad.larderlists.ui.theme.larderBarColors
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Date
@@ -63,6 +64,7 @@ fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Account") },
+                colors = larderBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")

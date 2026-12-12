@@ -51,6 +51,7 @@ object Mapping {
             .put("category", i.categoryId ?: "")
             .put("done", i.done)
             .put("sort_order", i.sortOrder)
+            .put("icon", i.icon)
         val create = JSONObject(update.toString())
             .put("id", i.id)
             .put("list", i.listId)
@@ -61,6 +62,7 @@ object Mapping {
         val update = JSONObject()
             .put("name", c.name)
             .put("sort_order", c.sortOrder)
+            .put("icon", c.icon)
         val create = JSONObject(update.toString())
             .put("id", c.id)
             .put("owner", c.ownerId ?: userId)
@@ -90,6 +92,7 @@ object Mapping {
         note = o.optString("note"),
         done = o.optBoolean("done", false),
         sortOrder = o.optLong("sort_order", 0L),
+        icon = o.optString("icon"),
     )
 
     fun categoryFrom(o: JSONObject) = Category(
@@ -98,6 +101,7 @@ object Mapping {
         sortOrder = o.optInt("sort_order", 0),
         householdId = o.optString("household").ifBlank { null },
         ownerId = o.optString("owner").ifBlank { null },
+        icon = o.optString("icon"),
     )
 
     /** PocketBase dates look like "2026-12-12 19:39:21.123Z". */

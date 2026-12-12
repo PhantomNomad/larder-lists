@@ -23,6 +23,8 @@ data class Category(
     val sortOrder: Int,
     val householdId: String? = null,
     val ownerId: String? = null,
+    /** Emoji shown for the aisle; blank means "use the default for this aisle's name". */
+    val icon: String = "",
 )
 
 enum class OpKind { UPSERT, DELETE }
@@ -51,6 +53,8 @@ data class Item(
     val note: String = "",
     val done: Boolean = false,
     val sortOrder: Long = 0,
+    /** The item's own emoji; blank means "show its aisle's emoji". */
+    val icon: String = "",
 )
 
 data class LarderData(
@@ -59,6 +63,8 @@ data class LarderData(
     val items: List<Item> = emptyList(),
     /** Lower-cased item name -> category id, so "milk" lands in Dairy automatically next time. */
     val itemMemory: Map<String, String> = emptyMap(),
+    /** Lower-cased item name -> emoji, so carrots get their carrot again next time. */
+    val iconMemory: Map<String, String> = emptyMap(),
     /** Changes not yet sent to the server, oldest first. Empty when not signed in. */
     val outbox: List<PendingOp> = emptyList(),
 )
@@ -73,20 +79,21 @@ object Collections {
     const val CATEGORIES = "categories"
 }
 
+/** Default aisles with their emoji, in a typical store-walking order. */
 val DEFAULT_CATEGORIES = listOf(
-    "Produce",
-    "Bakery",
-    "Deli",
-    "Meat and Seafood",
-    "Dairy and Eggs",
-    "Frozen",
-    "Baking",
-    "Canned and Dry Goods",
-    "Snacks",
-    "Beverages",
-    "Household",
-    "Pet",
-    "Pharmacy",
+    "Produce" to "🥕",
+    "Bakery" to "🍞",
+    "Deli" to "🧀",
+    "Meat and Seafood" to "🥩",
+    "Dairy and Eggs" to "🥛",
+    "Frozen" to "❄️",
+    "Baking" to "🧁",
+    "Canned and Dry Goods" to "🥫",
+    "Snacks" to "🍿",
+    "Beverages" to "🥤",
+    "Household" to "🧻",
+    "Pet" to "🐾",
+    "Pharmacy" to "💊",
 )
 
 /** 15-character lowercase ids, the same format PocketBase uses, so records can keep their id when synced. */
