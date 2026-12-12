@@ -158,7 +158,7 @@ fun ListScreen(
                 if (topLevel.isEmpty()) {
                     item(key = "empty") {
                         Text(
-                            "Add your first item below.",
+                            "Tap Add item to start your list.",
                             modifier = Modifier.padding(24.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -204,7 +204,7 @@ fun ListScreen(
                 }
             }
             HorizontalDivider()
-            AddField(placeholder = "Add item", indent = false, onAdd = { adding = it })
+            AddItemButton(onClick = { adding = "" })
         }
     }
 
@@ -349,6 +349,27 @@ private fun SubItemRow(item: Item, onToggle: () -> Unit, onEdit: () -> Unit) {
                 .clickable(onClick = onEdit)
                 .padding(vertical = 12.dp),
         )
+    }
+}
+
+/** Full-width button at the bottom of the list that opens the Add item box. */
+@Composable
+private fun AddItemButton(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_add),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(16.dp))
+        Text("Add item", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 

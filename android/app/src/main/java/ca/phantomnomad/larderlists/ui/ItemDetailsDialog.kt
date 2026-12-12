@@ -21,12 +21,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -34,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
 import ca.phantomnomad.larderlists.data.Category
 import ca.phantomnomad.larderlists.data.Item
+import kotlinx.coroutines.delay
 
 /** What the details box hands back on Save. */
 data class ItemDetails(
@@ -73,6 +78,17 @@ fun ItemDetailsDialog(
     var subText by remember(key) { mutableStateOf("") }
     var aisleMenuOpen by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
+    val nameFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    // When adding, put the cursor in Name with the keyboard up, ready to type.
+    LaunchedEffect(Unit) {
+        if (initial == null) {
+            delay(150) // give the dialog a moment to appear first
+            runCatching { nameFocus.requestFocus() }
+            keyboard?.show()
+        }
+    }
 
     fun addSubItem() {
         val clean = subText.trim()
@@ -103,8 +119,13 @@ fun ItemDetailsDialog(
                     isError = nameError,
                     supportingText = if (nameError) ({ Text("Enter a name.") }) else null,
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(nameFocus),
                 )
                 OutlinedTextField(
                     value = quantity,
