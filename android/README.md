@@ -5,10 +5,10 @@ The Android project hasn't been generated yet. Create it with Android Studio's t
 1. Android Studio → **New Project → Empty Activity** (Jetpack Compose).
 2. Settings:
    - Name: `Larder Lists`
-   - Package name: `ca.phantomnomad.larder`
+   - Package name: `ca.phantomnomad.larderlists`
    - Save location: this `android/` folder
    - Language: Kotlin · Build configuration: Kotlin DSL (`build.gradle.kts`)
-   - Minimum SDK: API 26 (Android 8.0)
+   - Minimum SDK: API 24 (Android 7.0)
 3. Commit the generated project.
 
 ## Planned dependencies
