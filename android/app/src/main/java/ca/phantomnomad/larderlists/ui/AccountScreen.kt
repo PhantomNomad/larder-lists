@@ -196,7 +196,9 @@ private fun SignInForm(engine: SyncEngine) {
 /** Turns a PocketBase error into a sentence. */
 private fun describe(e: ApiException, creating: Boolean): String {
     if (!creating && e.status == 400) return "That email and password don't match an account on this server."
-    if (e.status == 404) return "That address doesn't look like a Larder Lists server."
+    if (e.status == 404 || e.status == 405) {
+        return "That address doesn't look like a Larder Lists server. Enter just the server name, like larder.example.com."
+    }
     // Validation errors look like {"data": {"email": {"message": "Value must be unique."}}}
     val fields = runCatching { JSONObject(e.body).optJSONObject("data") }.getOrNull()
     if (fields != null && fields.length() > 0) {

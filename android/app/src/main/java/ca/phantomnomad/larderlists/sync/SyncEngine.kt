@@ -295,10 +295,16 @@ class SyncEngine private constructor(
             instance ?: SyncEngine(LarderStore.get(context), SessionStore(context)).also { instance = it }
         }
 
-        /** "larder.jackpoint.ca" -> "https://larder.jackpoint.ca" */
+        /**
+         * "larder.jackpoint.ca" -> "https://larder.jackpoint.ca". Also forgives a pasted admin or API
+         * address ("…/_/", "…/api/") by keeping only the scheme and host (and port).
+         */
         fun normalizeUrl(input: String): String {
-            val trimmed = input.trim().trimEnd('/')
-            return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+            var url = input.trim()
+            if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://$url"
+            val schemeEnd = url.indexOf("://") + 3
+            val pathStart = url.indexOf('/', schemeEnd)
+            return if (pathStart < 0) url else url.substring(0, pathStart)
         }
     }
 }
