@@ -41,3 +41,11 @@ Everything lives in `server/pb_data/`. Stop the container (or use **Settings →
 ## Status
 
 The migration and hooks were written for the PocketBase v0.23+ JavaScript API and **haven't been run yet**. Bring the container up, then check that the collections appear and the rules behave as expected (see `docs/DESIGN.md`).
+
+## Testing the access rules
+
+`smoke-test.sh` creates throwaway users, checks that outsiders can't see your lists, that invites turn into memberships and shares, and that sub-items stop at one level. Then it deletes everything it created. It needs `curl` and `jq`:
+
+```bash
+PB_ADMIN_EMAIL=you@example.com ./smoke-test.sh
+```
