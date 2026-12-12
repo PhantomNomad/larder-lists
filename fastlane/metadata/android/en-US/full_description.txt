@@ -1,0 +1,18 @@
+<p>Larder Lists is a free, open-source app for shared shopping lists: groceries, gift lists, and anything else you need to tick off together. It connects to your own self-hosted server, so your lists stay on your hardware.</p>
+
+<p><b>Features</b></p>
+<ul>
+<li>One line per item, with an optional sub-list you can expand and collapse (e.g. cat food → each flavour)</li>
+<li>Quick entry: keep typing sub-items without hunting for buttons</li>
+<li>Checkboxes mark items as bought</li>
+<li>Group items by aisle, in the order you walk your store</li>
+<li>Remembers which aisle each item belongs to</li>
+<li>Households: invite family members by email and share all your lists</li>
+<li>Share a single list with anyone by email</li>
+<li>Optional cost tracking: estimated vs. actual prices and running totals</li>
+<li>Gift lists can be grouped by recipient</li>
+<li>Works offline in the store and syncs when you're back online</li>
+</ul>
+
+<p><b>Server required</b></p>
+<p>Larder Lists needs a Larder Lists server, a single Docker container. Setup instructions are in the project's GitHub repository.</p>

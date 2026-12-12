@@ -1,0 +1,13 @@
+services:
+  larder:
+    build: .
+    container_name: larder-lists
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      # All data (SQLite database, uploaded files) lives here. Back up this folder.
+      - ./pb_data:/pb/pb_data
+      # Mounted so schema and hook changes don't need an image rebuild.
+      - ./pb_migrations:/pb/pb_migrations
+      - ./pb_hooks:/pb/pb_hooks
