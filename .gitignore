@@ -15,6 +15,7 @@ captures/
 *.aab
 *.keystore
 *.jks
+keystore.properties
 
 # Editors
 .vscode/
