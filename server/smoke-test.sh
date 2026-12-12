@@ -163,6 +163,23 @@ check "Dave verifies his email" 200 "$STATUS"
 check "Dave's invite is claimed after verifying" 1 "$(count "$DAVE" lists)"
 check "and the invite is used up" 0 "$(count "$ALICE" invites)"
 
+echo "Moving lists between households..."
+check "membership records carry names and emails" 3 "$(count "$ALICE" household_members "household = '$HOUSE' && email != '' && name != ''")"
+api POST /api/collections/lists/records "$CAROL" "$(jq -n --arg o "$CAROL_ID" '{name:"Carol personal",type:"general",owner:$o}')"
+CAROL_LIST=$(echo "$BODY" | jq -r .id)
+api PATCH "/api/collections/lists/records/$CAROL_LIST" "$CAROL" "$(jq -n --arg h "$HOUSE" '{household:$h}')"
+check "Carol can't move her list into a household she isn't in" 403 "$STATUS"
+api PATCH "/api/collections/lists/records/$LIST" "$BOB" '{"household":""}'
+check "Bob (a member, not the owner) can't take the list out of the household" 403 "$STATUS"
+api PATCH "/api/collections/lists/records/$LIST" "$BOB" '{"name":"Groceries (renamed)"}'
+check "but Bob can still edit it" 200 "$STATUS"
+api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" '{name:"Hardware",type:"general",owner:$o}')"
+ALICE_LIST2=$(echo "$BODY" | jq -r .id)
+check "Bob can't see Alice's personal list" 1 "$(count "$BOB" lists)"
+api PATCH "/api/collections/lists/records/$ALICE_LIST2" "$ALICE" "$(jq -n --arg h "$HOUSE" '{household:$h}')"
+check "Alice can move her list into her household" 200 "$STATUS"
+check "and Bob can see it now" 2 "$(count "$BOB" lists)"
+
 echo "Leaving..."
 api GET "/api/collections/household_members/records?filter=$(jq -rn --arg f "user = '$BOB_ID'" '$f|@uri')" "$BOB"
 BOB_MEMBERSHIP=$(echo "$BODY" | jq -r '.items[0].id')

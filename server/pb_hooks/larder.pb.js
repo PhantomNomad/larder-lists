@@ -10,7 +10,7 @@ onRecordAfterCreateSuccess((e) => {
 
   const member = new Record(e.app.findCollectionByNameOrId("household_members"));
   member.set("household", hh.id);
-  member.set("user", ownerId);
+  lib.setPerson(member, e.app.findRecordById("users", ownerId));
   member.set("role", "owner");
   e.app.save(member);
 
@@ -57,3 +57,22 @@ onRecordAfterUpdateSuccess((e) => {
   }
   e.next();
 }, "users");
+
+// Moving a list into or out of a household: only its owner may, and only into a household they belong to.
+onRecordUpdateRequest((e) => {
+  if (!e.hasSuperuserAuth()) {
+    const before = e.record.original().get("household");
+    const after = e.record.get("household");
+    if (before !== after) {
+      const userId = e.auth ? e.auth.id : "";
+      if (e.record.get("owner") !== userId) {
+        throw new ForbiddenError("Only the list's owner can move it to another household.");
+      }
+      const lib = require(`${__hooks}/invites_lib.js`);
+      if (after && !lib.isMember(e.app, after, userId)) {
+        throw new ForbiddenError("You can only move a list into a household you belong to.");
+      }
+    }
+  }
+  e.next();
+}, "lists");
