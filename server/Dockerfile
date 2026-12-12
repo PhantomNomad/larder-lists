@@ -11,7 +11,17 @@ RUN apk add --no-cache unzip ca-certificates curl
 
 # Download, verify against the published checksums, unpack.
 RUN set -eux; \
-    file="pocketbase_${PB_VERSION}_linux_${TARGETARCH}.zip"; \
+    arch="${TARGETARCH:-}"; \
+    if [ -z "$arch" ]; then \
+        # The classic (non-BuildKit) builder doesn't set TARGETARCH, so work it out from the CPU.
+        case "$(uname -m)" in \
+            x86_64) arch=amd64 ;; \
+            aarch64) arch=arm64 ;; \
+            armv7l) arch=armv7 ;; \
+            *) echo "Unsupported CPU: $(uname -m)" >&2; exit 1 ;; \
+        esac; \
+    fi; \
+    file="pocketbase_${PB_VERSION}_linux_${arch}.zip"; \
     cd /tmp; \
     curl -fsSL -o "$file" "${PB_BASE}/v${PB_VERSION}/${file}"; \
     curl -fsSL -o checksums.txt "${PB_BASE}/v${PB_VERSION}/checksums.txt"; \
