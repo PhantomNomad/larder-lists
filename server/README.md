@@ -49,3 +49,14 @@ The migration and hooks were written for the PocketBase v0.23+ JavaScript API an
 ```bash
 PB_ADMIN_EMAIL=you@example.com ./smoke-test.sh
 ```
+
+## Verifying accounts without email
+
+Invites only reach verified accounts. If your server can't send email, verify people by hand:
+
+```bash
+PB_ADMIN_EMAIL=you@example.com ./verify-user.sh                     # list unverified accounts
+PB_ADMIN_EMAIL=you@example.com ./verify-user.sh name@example.com    # verify one
+```
+
+Verifying someone also applies any household or list invites waiting for them. You can do the same in the admin UI: **Collections → users →** open the user **→** switch on **verified**. Only verify addresses you know belong to the person, since verification is what stops someone signing up with another person's email to grab their invites.
