@@ -27,6 +27,42 @@ data class Category(
     val icon: String = "",
 )
 
+/** A household: a group of people who share all its lists and aisles. */
+data class Household(val id: String, val name: String, val ownerId: String)
+
+/** Someone in a household. [name] and [email] are copied onto the membership by the server. */
+data class Member(
+    val id: String,
+    val householdId: String,
+    val userId: String,
+    val role: String,
+    val name: String,
+    val email: String,
+) {
+    val displayName: String get() = name.ifBlank { email }
+}
+
+/** Someone a single list is shared with (outside any household). */
+data class Share(
+    val id: String,
+    val listId: String,
+    val userId: String,
+    val role: String,
+    val name: String,
+    val email: String,
+) {
+    val displayName: String get() = name.ifBlank { email }
+}
+
+/** An invitation waiting for someone to sign up or verify their email. */
+data class Invite(
+    val id: String,
+    val email: String,
+    val householdId: String?,
+    val listId: String?,
+    val role: String,
+)
+
 enum class OpKind { UPSERT, DELETE }
 
 /**
@@ -67,6 +103,12 @@ data class LarderData(
     val iconMemory: Map<String, String> = emptyMap(),
     /** Changes not yet sent to the server, oldest first. Empty when not signed in. */
     val outbox: List<PendingOp> = emptyList(),
+    // Sharing information. Read from the server on each sync and changed only through it,
+    // so it isn't queued in the outbox.
+    val households: List<Household> = emptyList(),
+    val members: List<Member> = emptyList(),
+    val shares: List<Share> = emptyList(),
+    val invites: List<Invite> = emptyList(),
 )
 
 /** The aisles that apply to a list: its household's aisles, or your personal ones. */

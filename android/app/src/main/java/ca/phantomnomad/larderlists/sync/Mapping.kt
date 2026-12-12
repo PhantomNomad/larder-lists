@@ -2,9 +2,13 @@ package ca.phantomnomad.larderlists.sync
 
 import ca.phantomnomad.larderlists.data.Category
 import ca.phantomnomad.larderlists.data.Collections
+import ca.phantomnomad.larderlists.data.Household
+import ca.phantomnomad.larderlists.data.Invite
 import ca.phantomnomad.larderlists.data.Item
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.ListType
+import ca.phantomnomad.larderlists.data.Member
+import ca.phantomnomad.larderlists.data.Share
 import ca.phantomnomad.larderlists.data.ShoppingList
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -102,6 +106,38 @@ object Mapping {
         householdId = o.optString("household").ifBlank { null },
         ownerId = o.optString("owner").ifBlank { null },
         icon = o.optString("icon"),
+    )
+
+    fun householdFrom(o: JSONObject) = Household(
+        id = o.getString("id"),
+        name = o.optString("name"),
+        ownerId = o.optString("owner"),
+    )
+
+    fun memberFrom(o: JSONObject) = Member(
+        id = o.getString("id"),
+        householdId = o.optString("household"),
+        userId = o.optString("user"),
+        role = o.optString("role"),
+        name = o.optString("name"),
+        email = o.optString("email"),
+    )
+
+    fun shareFrom(o: JSONObject) = Share(
+        id = o.getString("id"),
+        listId = o.optString("list"),
+        userId = o.optString("user"),
+        role = o.optString("role"),
+        name = o.optString("name"),
+        email = o.optString("email"),
+    )
+
+    fun inviteFrom(o: JSONObject) = Invite(
+        id = o.getString("id"),
+        email = o.optString("email"),
+        householdId = o.optString("household").ifBlank { null },
+        listId = o.optString("list").ifBlank { null },
+        role = o.optString("role"),
     )
 
     /** PocketBase dates look like "2026-12-12 19:39:21.123Z". */

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.sync.SyncEngine
 import ca.phantomnomad.larderlists.ui.AccountScreen
+import ca.phantomnomad.larderlists.ui.HouseholdScreen
 import ca.phantomnomad.larderlists.ui.ListScreen
 import ca.phantomnomad.larderlists.ui.ListsScreen
 import ca.phantomnomad.larderlists.ui.theme.LarderListsTheme
@@ -55,18 +56,30 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
     val data by store.data.collectAsState()
     var openListId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
+    var openHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
     val openList = openListId?.let { id -> data.lists.find { it.id == id } }
 
     when {
+        openHouseholdId != null -> {
+            BackHandler { openHouseholdId = null }
+            HouseholdScreen(engine = engine, data = data, householdId = openHouseholdId!!, onBack = { openHouseholdId = null })
+        }
+
         showAccount -> {
             BackHandler { showAccount = false }
-            AccountScreen(engine = engine, data = data, onBack = { showAccount = false })
+            AccountScreen(
+                engine = engine,
+                data = data,
+                onBack = { showAccount = false },
+                onOpenHousehold = { openHouseholdId = it },
+            )
         }
 
         openList != null -> {
             BackHandler { openListId = null }
             ListScreen(
                 store = store,
+                engine = engine,
                 data = data,
                 list = openList,
                 onBack = { openListId = null },
@@ -76,7 +89,7 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
         else -> ListsScreen(
             data = data,
             onOpen = { openListId = it },
-            onCreate = { name, type -> openListId = store.createList(name, type) },
+            onCreate = { name, type, householdId -> openListId = store.createList(name, type, householdId) },
             onAccount = { showAccount = true },
         )
     }

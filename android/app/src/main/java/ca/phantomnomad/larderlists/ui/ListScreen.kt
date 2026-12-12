@@ -63,6 +63,7 @@ import ca.phantomnomad.larderlists.data.Item
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.ShoppingList
+import ca.phantomnomad.larderlists.sync.SyncEngine
 import ca.phantomnomad.larderlists.data.categoriesFor
 import ca.phantomnomad.larderlists.domain.CheckState
 import ca.phantomnomad.larderlists.domain.buildSections
@@ -79,6 +80,7 @@ private val SubItemIndent = 40.dp
 @Composable
 fun ListScreen(
     store: LarderStore,
+    engine: SyncEngine,
     data: LarderData,
     list: ShoppingList,
     onBack: () -> Unit,
@@ -104,6 +106,7 @@ fun ListScreen(
     var adding by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -132,6 +135,13 @@ fun ListScreen(
                             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Share…") },
+                                onClick = {
+                                    menuOpen = false
+                                    sharing = true
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Group by aisle") },
                                 trailingIcon = { Checkbox(checked = list.groupByCategory, onCheckedChange = null) },
@@ -266,6 +276,10 @@ fun ListScreen(
             },
             onDelete = null,
         )
+    }
+
+    if (sharing) {
+        ShareListDialog(engine = engine, data = data, list = list, onDismiss = { sharing = false })
     }
 
     if (confirmDelete) {

@@ -262,6 +262,31 @@ class LarderStore private constructor(private val file: File) {
         scheduleSave()
     }
 
+    /** Replaces the sharing information (households, members, shares, invites) with the server's. */
+    fun applySharing(households: List<Household>, members: List<Member>, shares: List<Share>, invites: List<Invite>) {
+        _data.update { it.copy(households = households, members = members, shares = shares, invites = invites) }
+        scheduleSave()
+    }
+
+    /**
+     * After the server has moved a list into (or out of) a household: record that locally and move
+     * its items onto the matching aisles there (matched by name), since aisles belong to a household.
+     */
+    fun moveListLocal(listId: String, householdId: String?) = mutate { d ->
+        val oldAisles = d.categories.associateBy { it.id }
+        val newAisles = d.categories.filter { it.householdId == householdId }.associateBy { nameKey(it.name) }
+        d.copy(
+            lists = d.lists.map { if (it.id == listId) it.copy(householdId = householdId) else it },
+            items = d.items.map { item ->
+                if (item.listId != listId || item.categoryId == null) item
+                else {
+                    val oldName = oldAisles[item.categoryId]?.name
+                    item.copy(categoryId = oldName?.let { newAisles[nameKey(it)]?.id })
+                }
+            },
+        )
+    }
+
     /** Marks an op as sent, unless it was touched again while the request was in flight. */
     fun completeOp(op: PendingOp) {
         _data.update { d ->
@@ -423,6 +448,19 @@ class LarderStore private constructor(private val file: File) {
             put("iconMemory", JSONObject().apply {
                 d.iconMemory.forEach { (k, v) -> put(k, v) }
             })
+            put("households", JSONArray().apply {
+                d.households.forEach { h ->
+                    put(JSONObject().put("id", h.id).put("name", h.name).put("ownerId", h.ownerId))
+                }
+            })
+            put("members", JSONArray().apply {
+                d.members.forEach { m ->
+                    put(
+                        JSONObject().put("id", m.id).put("householdId", m.householdId).put("userId", m.userId)
+                            .put("role", m.role).put("name", m.name).put("email", m.email)
+                    )
+                }
+            })
             put("outbox", JSONArray().apply {
                 d.outbox.forEach { op ->
                     put(JSONObject().apply {
@@ -486,7 +524,19 @@ class LarderStore private constructor(private val file: File) {
                 val kind = runCatching { OpKind.valueOf(op.getString("kind")) }.getOrNull() ?: return@mapNotNull null
                 PendingOp(op.getString("collection"), op.getString("id"), kind, op.optLong("seq", 0L))
             }
-            return LarderData(lists, categories, items, memory, icons, outbox)
+            val households = o.optJSONArray("households").objects().map { h ->
+                Household(h.getString("id"), h.optString("name"), h.optString("ownerId"))
+            }
+            val members = o.optJSONArray("members").objects().map { m ->
+                Member(
+                    m.getString("id"), m.optString("householdId"), m.optString("userId"),
+                    m.optString("role"), m.optString("name"), m.optString("email"),
+                )
+            }
+            return LarderData(
+                lists, categories, items, memory, icons, outbox,
+                households = households, members = members,
+            )
         }
 
         private fun JSONArray?.objects(): List<JSONObject> =

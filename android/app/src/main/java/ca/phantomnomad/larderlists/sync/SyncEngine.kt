@@ -231,6 +231,86 @@ class SyncEngine private constructor(
         val categories = pb.listAll(Collections.CATEGORIES).map(Mapping::categoryFrom)
         val items = pb.listAll(Collections.ITEMS).map(Mapping::itemFrom)
         store.applyServerSnapshot(lists, items, categories)
+
+        val households = pb.listAll(HOUSEHOLDS).map(Mapping::householdFrom)
+        val members = pb.listAll(MEMBERS).map(Mapping::memberFrom)
+        val shares = pb.listAll(SHARES).map(Mapping::shareFrom)
+        val invites = pb.listAll(INVITES).map(Mapping::inviteFrom)
+        store.applySharing(households, members, shares, invites)
+    }
+
+    // ---- Households and sharing --------------------------------------------
+    // These change the server directly (they need a connection), then sync to pick up the result.
+
+    private fun requireSignedIn(): Pair<PocketBase, String> {
+        val pb = client ?: throw IllegalStateException("Sign in first.")
+        val userId = store.syncUserId ?: throw IllegalStateException("Sign in first.")
+        return pb to userId
+    }
+
+    /** Creates a household with you as owner. The server adds you as a member and sets up its aisles. */
+    suspend fun createHousehold(name: String) = withContext(Dispatchers.IO) {
+        val (pb, userId) = requireSignedIn()
+        pb.create(HOUSEHOLDS, JSONObject().put("name", name.trim()).put("owner", userId))
+        syncNow()
+    }
+
+    suspend fun renameHousehold(householdId: String, name: String) = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        pb.update(HOUSEHOLDS, householdId, JSONObject().put("name", name.trim()))
+        syncNow()
+    }
+
+    /** Deletes a household. Its lists and aisles go with it, for everyone in it. */
+    suspend fun deleteHousehold(householdId: String) = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        pb.delete(HOUSEHOLDS, householdId)
+        syncNow()
+    }
+
+    /** Invites someone to a household (listId == null) or to a single list (householdId == null). */
+    suspend fun invite(email: String, householdId: String?, listId: String?) = withContext(Dispatchers.IO) {
+        val (pb, userId) = requireSignedIn()
+        pb.create(
+            INVITES,
+            JSONObject()
+                .put("email", normalizeEmail(email))
+                .put("household", householdId ?: "")
+                .put("list", listId ?: "")
+                .put("role", if (householdId != null) "member" else "editor")
+                .put("invited_by", userId),
+        )
+        syncNow()
+    }
+
+    suspend fun cancelInvite(inviteId: String) = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        pb.delete(INVITES, inviteId)
+        syncNow()
+    }
+
+    /** Removes someone from a household, or leaves it when it's your own membership. */
+    suspend fun removeMember(memberId: String) = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        pb.delete(MEMBERS, memberId)
+        syncNow()
+    }
+
+    /** Stops sharing a list with someone, or removes a list someone shared with you. */
+    suspend fun removeShare(shareId: String) = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        pb.delete(SHARES, shareId)
+        syncNow()
+    }
+
+    /** Moves one of your lists into a household (or back to just you, with null). */
+    suspend fun moveList(listId: String, householdId: String?) = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        // Send any queued changes first, so the list exists on the server before it's moved.
+        syncNow()
+        pb.update(Collections.LISTS, listId, JSONObject().put("household", householdId ?: ""))
+        store.moveListLocal(listId, householdId)
+        syncNow()
     }
 
     private fun refreshSession() {
@@ -266,7 +346,8 @@ class SyncEngine private constructor(
         val pb = client ?: return
         if (realtime != null || !foreground) return
         realtime = pb.openRealtime(
-            topics = listOf("${Collections.LISTS}/*", "${Collections.ITEMS}/*", "${Collections.CATEGORIES}/*"),
+            topics = listOf(Collections.LISTS, Collections.ITEMS, Collections.CATEGORIES, HOUSEHOLDS, MEMBERS, SHARES, INVITES)
+                .map { "$it/*" },
             handleChange = { requestSync() },
             handleClosed = {
                 realtime = null
@@ -290,6 +371,11 @@ class SyncEngine private constructor(
     }
 
     companion object {
+        private const val HOUSEHOLDS = "households"
+        private const val MEMBERS = "household_members"
+        private const val SHARES = "list_shares"
+        private const val INVITES = "invites"
+
         @Volatile
         private var instance: SyncEngine? = null
 

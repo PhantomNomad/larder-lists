@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.Household
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.ListType
 import ca.phantomnomad.larderlists.data.ShoppingList
@@ -50,7 +51,7 @@ import ca.phantomnomad.larderlists.ui.theme.larderBarColors
 fun ListsScreen(
     data: LarderData,
     onOpen: (String) -> Unit,
-    onCreate: (String, ListType) -> Unit,
+    onCreate: (String, ListType, String?) -> Unit,
     onAccount: () -> Unit,
 ) {
     var showNewList by remember { mutableStateOf(false) }
@@ -107,10 +108,11 @@ fun ListsScreen(
 
     if (showNewList) {
         NewListDialog(
+            households = data.households.filter { h -> data.members.any { it.householdId == h.id } },
             onDismiss = { showNewList = false },
-            onCreate = { name, type ->
+            onCreate = { name, type, householdId ->
                 showNewList = false
-                onCreate(name, type)
+                onCreate(name, type, householdId)
             },
         )
     }
@@ -122,11 +124,13 @@ private fun ListCard(list: ShoppingList, data: LarderData, onClick: () -> Unit) 
     val topLevel = data.items.filter { it.listId == list.id && it.parentId == null }
     val bought = topLevel.count { it.done }
     val left = topLevel.size - bought
-    val summary = when {
+    val progress = when {
         topLevel.isEmpty() -> "Empty"
         left == 0 -> "All bought"
         else -> "$left to buy"
     }
+    val household = data.households.find { it.id == list.householdId }?.name
+    val summary = listOfNotNull(list.type.label(), progress, household?.let { "🏡 $it" }).joinToString(" · ")
     Row(
         Modifier
             .cardPiece(CardPiece.SINGLE, MaterialTheme.colorScheme.surfaceContainerLowest)
@@ -140,7 +144,7 @@ private fun ListCard(list: ShoppingList, data: LarderData, onClick: () -> Unit) 
         Column(Modifier.weight(1f)) {
             Text(list.name, style = MaterialTheme.typography.titleMedium)
             Text(
-                "${list.type.label()} · $summary",
+                summary,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -165,9 +169,15 @@ fun ListType.label(): String = when (this) {
 }
 
 @Composable
-private fun NewListDialog(onDismiss: () -> Unit, onCreate: (String, ListType) -> Unit) {
+private fun NewListDialog(
+    households: List<Household>,
+    onDismiss: () -> Unit,
+    onCreate: (String, ListType, String?) -> Unit,
+) {
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(ListType.GROCERY) }
+    // New lists go into your household by default, if you have one.
+    var householdId by remember { mutableStateOf(households.firstOrNull()?.id) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -197,10 +207,28 @@ private fun NewListDialog(onDismiss: () -> Unit, onCreate: (String, ListType) ->
                         Text("${option.emoji()}  ${option.label()}")
                     }
                 }
+                if (households.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Share with", style = MaterialTheme.typography.titleSmall)
+                    val choices = listOf<Pair<String?, String>>(null to "Just me") + households.map { it.id to "🏡 ${it.name}" }
+                    for ((id, label) in choices) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(selected = householdId == id, onClick = { householdId = id }, role = Role.RadioButton)
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = householdId == id, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(label)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (name.isNotBlank()) onCreate(name, type) }) { Text("Create") }
+            TextButton(onClick = { if (name.isNotBlank()) onCreate(name, type, householdId) }) { Text("Create") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

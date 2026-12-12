@@ -1,7 +1,10 @@
 package ca.phantomnomad.larderlists.ui
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +60,7 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit) {
+fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOpenHousehold: (String) -> Unit) {
     val session by engine.session.collectAsState()
     val status by engine.status.collectAsState()
 
@@ -86,6 +90,7 @@ fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit) {
                 SignInForm(engine)
             } else {
                 SignedInPanel(engine, current, status, pending = data.outbox.size)
+                HouseholdsSection(engine, data, current.userId, onOpenHousehold)
             }
         }
     }
@@ -209,6 +214,48 @@ private fun SignInForm(engine: SyncEngine) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+private fun HouseholdsSection(engine: SyncEngine, data: LarderData, me: String, onOpen: (String) -> Unit) {
+    var creating by remember { mutableStateOf(false) }
+    val mine = data.households.filter { h -> data.members.any { it.householdId == h.id && it.userId == me } }
+
+    Spacer(Modifier.height(16.dp))
+    Text("Households", style = MaterialTheme.typography.titleMedium)
+    if (mine.isEmpty()) {
+        Text(
+            "A household shares all its lists and aisles with everyone in it, like your family.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    for (household in mine) {
+        val people = data.members.count { it.householdId == household.id }
+        val lists = data.lists.count { it.householdId == household.id }
+        Row(
+            Modifier
+                .cardPiece(CardPiece.SINGLE, MaterialTheme.colorScheme.surfaceContainerLowest)
+                .fillMaxWidth()
+                .clickable { onOpen(household.id) }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EmojiBadge("🏡", size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(household.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "$people ${if (people == 1) "person" else "people"} · $lists ${if (lists == 1) "list" else "lists"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    OutlinedButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) { Text("Create a household") }
+
+    if (creating) CreateHouseholdDialog(engine, onDismiss = { creating = false })
 }
 
 /** Turns a PocketBase error into a sentence. */
