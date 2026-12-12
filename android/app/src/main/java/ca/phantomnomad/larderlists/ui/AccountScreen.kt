@@ -231,7 +231,7 @@ private fun SignedInPanel(engine: SyncEngine, session: SessionInfo, status: Sync
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Verify your email", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Until you click the link we emailed you, invitations to households and shared lists can't reach you.",
+                    "Invitations to households and shared lists reach you once your email is verified. Click the link in the verification email, or if none arrives, ask whoever runs your server to verify you.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 verifyNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -241,7 +241,7 @@ private fun SignedInPanel(engine: SyncEngine, session: SessionInfo, status: Sync
                             engine.resendVerification()
                             "Sent. Check your inbox (and spam folder)."
                         } catch (e: Exception) {
-                            "Couldn't send it. The server may not have email set up yet."
+                            "Couldn't send it. This server may not send email; ask whoever runs it to verify you."
                         }
                     }
                 }) { Text("Send the email again") }
