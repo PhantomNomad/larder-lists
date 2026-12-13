@@ -127,31 +127,54 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
   }
 
   const blocks = reply.content || [];
+
+  // Pull an items array out of whatever shape the answer came back in.
+  const asItems = (value) => {
+    if (Array.isArray(value)) return value;
+    if (value && Array.isArray(value.items)) return value.items;
+    if (value && typeof value.items === "string") {
+      try { return asItems(JSON.parse(value.items)); } catch (_) {}
+    }
+    return null;
+  };
+
   let items = null;
+  // 1. The shopping_list tool call (the normal case).
   for (const block of blocks) {
-    if (block.type === "tool_use" && block.input && Array.isArray(block.input.items)) {
-      items = block.input.items;
-      break;
+    if (block.type === "tool_use") {
+      items = asItems(block.input);
+      if (items !== null) break;
     }
   }
+  // 2. A JSON answer written as text, possibly inside a ```json code fence.
   if (items === null) {
-    // Fallback: the model answered in text. Accept a JSON object with an "items" array in it.
     for (const block of blocks) {
       if (block.type !== "text" || !block.text) continue;
-      const start = block.text.indexOf("{");
-      const end = block.text.lastIndexOf("}");
-      if (start < 0 || end <= start) continue;
-      try {
-        const parsed = JSON.parse(block.text.substring(start, end + 1));
-        if (parsed && Array.isArray(parsed.items)) {
-          items = parsed.items;
-          break;
-        }
-      } catch (_) {}
+      const text = block.text.replace(/```(?:json)?/g, "");
+      const candidates = [[text.indexOf("{"), text.lastIndexOf("}")], [text.indexOf("["), text.lastIndexOf("]")]];
+      for (const [a, b] of candidates) {
+        if (a < 0 || b <= a) continue;
+        try {
+          items = asItems(JSON.parse(text.substring(a, b + 1)));
+        } catch (_) {}
+        if (items !== null) break;
+      }
+      if (items !== null) break;
     }
   }
+
   if (items === null) {
-    return e.json(502, { message: "The AI service didn't return a shopping list. Try again, or try pasting the text instead." });
+    const types = blocks.map((b) => b.type).join(", ") || "none";
+    let snippet = "";
+    for (const block of blocks) {
+      if (block.type === "text" && block.text) { snippet = block.text.substring(0, 300); break; }
+    }
+    e.app.logger().error("Recipe import: no list in reply", "stop_reason", reply.stop_reason, "blocks", types,
+      "text", snippet, "raw", JSON.stringify(reply).substring(0, 3000));
+    return e.json(502, {
+      message: "The AI service didn't return a shopping list (stop reason: " + reply.stop_reason +
+        "; reply parts: " + types + ")" + (snippet ? ". It said: " + snippet : "."),
+    });
   }
 
   e.app.logger().info("Recipe import", "user", e.auth.id, "items", items.length,
