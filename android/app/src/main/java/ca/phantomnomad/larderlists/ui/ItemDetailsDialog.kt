@@ -282,7 +282,7 @@ fun ItemDetailsDialog(
  * Picking "Use aisle icon" clears the item's own emoji so it shows its aisle's instead.
  */
 @Composable
-private fun EmojiPicker(onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun EmojiPicker(onPick: (String) -> Unit, onDismiss: () -> Unit, clearLabel: String = "Use aisle icon") {
     var typed by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -328,7 +328,7 @@ private fun EmojiPicker(onPick: (String) -> Unit, onDismiss: () -> Unit) {
             }
         },
         dismissButton = {
-            TextButton(onClick = { onPick("") }) { Text("Use aisle icon") }
+            TextButton(onClick = { onPick("") }) { Text(clearLabel) }
         },
     )
 }

@@ -59,15 +59,32 @@ class AisleSuggestionTest {
 
     @Test
     fun lastWordWins() {
-        assertEquals("Canned and Dry Goods", Emoji.suggestAisleName("Chicken soup"))
+        assertEquals("Pantry Staples", Emoji.suggestAisleName("Chicken soup"))
         assertEquals("Beverages", Emoji.suggestAisleName("Iced tea"))
     }
 
     @Test
     fun frozenOverridesTheAisle() {
-        assertEquals("Frozen", Emoji.suggestAisleName("Frozen peas"))
+        assertEquals("Frozen Foods", Emoji.suggestAisleName("Frozen peas"))
         assertEquals("🫛", Emoji.suggest("Frozen peas"))
-        assertEquals("Frozen", Emoji.suggestAisleName("Frozen dinners"))
+        assertEquals("Frozen Foods", Emoji.suggestAisleName("Frozen dinners"))
+    }
+
+    @Test
+    fun walmartSections() {
+        assertEquals("Breakfast and Cereal", Emoji.suggestAisleName("Cheerios cereal"))
+        assertEquals("Candy", Emoji.suggestAisleName("Chocolate bar"))
+        assertEquals("Alcohol", Emoji.suggestAisleName("Red wine"))
+        assertEquals("Bread and Bakery", Emoji.suggestAisleName("Bagels"))
+    }
+
+    @Test
+    fun fallsBackToABroaderAisle() {
+        // A household without a Breakfast and Cereal aisle still gets cereal into the pantry.
+        val names = Emoji.suggestAisleNames("Cereal")
+        assertEquals("Breakfast and Cereal", names.first())
+        assertEquals(true, "Pantry Staples" in names)
+        assertEquals(true, "Canned and Dry Goods" in names)
     }
 
     @Test

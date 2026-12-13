@@ -84,6 +84,7 @@ fun ListScreen(
     data: LarderData,
     list: ShoppingList,
     onBack: () -> Unit,
+    onOpenAisles: () -> Unit,
 ) {
     val listItems = data.items.filter { it.listId == list.id }
     val topLevel = listItems.filter { it.parentId == null }
@@ -97,8 +98,9 @@ fun ListScreen(
     /** Aisle for a name: what this household filed it under before, else the built-in word list. */
     fun suggestAisle(name: String): String? {
         data.itemMemory[nameKey(name)]?.takeIf { id -> categories.any { it.id == id } }?.let { return it }
-        val aisleName = Emoji.suggestAisleName(name) ?: return null
-        return categories.firstOrNull { nameKey(it.name) == nameKey(aisleName) }?.id
+        // The first of the suggested aisle names that this household actually has.
+        val byName = categories.associateBy { nameKey(it.name) }
+        return Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
     }
 
     var expanded by remember(list.id) { mutableStateOf(setOf<String>()) }
@@ -148,6 +150,13 @@ fun ListScreen(
                                 onClick = {
                                     store.setGroupByCategory(list.id, !list.groupByCategory)
                                     menuOpen = false
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Aisles…") },
+                                onClick = {
+                                    menuOpen = false
+                                    onOpenAisles()
                                 },
                             )
                             DropdownMenuItem(

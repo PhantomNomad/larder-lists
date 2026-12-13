@@ -10,28 +10,36 @@ import ca.phantomnomad.larderlists.data.Item
  */
 object Emoji {
 
-    // Default aisle names, as in DEFAULT_CATEGORIES.
-    private const val PRODUCE = "Produce"
-    private const val BAKERY = "Bakery"
-    private const val DELI = "Deli"
-    private const val MEAT = "Meat and Seafood"
-    private const val DAIRY = "Dairy and Eggs"
-    private const val FROZEN = "Frozen"
-    private const val BAKING = "Baking"
-    private const val PANTRY = "Canned and Dry Goods"
-    private const val SNACKS = "Snacks"
-    private const val DRINKS = "Beverages"
-    private const val HOUSEHOLD = "Household"
-    private const val PET = "Pet"
-    private const val PHARMACY = "Pharmacy"
+    // Aisles, as the names a household might use for them, best first. A suggestion matches the
+    // first of these names that the list's household actually has. Some fall back to a broader
+    // aisle: cereal goes to Pantry Staples if there's no Breakfast and Cereal aisle.
+    private val PRODUCE = listOf("Produce")
+    private val BAKERY = listOf("Bread and Bakery", "Bakery")
+    private val DELI = listOf("Deli")
+    private val MEAT = listOf("Meat and Seafood", "Meat")
+    private val DAIRY = listOf("Dairy and Eggs", "Dairy")
+    private val FROZEN = listOf("Frozen Foods", "Frozen")
+    private val BAKING = listOf("Baking Supplies", "Baking")
+    private val PANTRY = listOf("Pantry Staples", "Canned and Dry Goods", "Pantry")
+    private val BREAKFAST = listOf("Breakfast and Cereal", "Breakfast") + PANTRY
+    private val SNACKS = listOf("Snacks")
+    private val CANDY = listOf("Candy") + SNACKS
+    private val DRINKS = listOf("Beverages", "Drinks")
+    private val ALCOHOL = listOf("Alcohol", "Beer and Wine") + DRINKS
+    private val HOUSEHOLD = listOf("Household")
+    private val PET = listOf("Pet", "Pets")
+    private val PHARMACY = listOf("Pharmacy", "Health and Beauty")
 
-    /** What a word or phrase suggests: an emoji, and the default aisle it usually lives in (if any). */
-    data class Suggestion(val emoji: String, val aisle: String?)
+    /** What a word or phrase suggests: an emoji, and the aisle names it usually lives under (best first). */
+    data class Suggestion(val emoji: String, val aisles: List<String>)
 
-    private fun s(emoji: String, aisle: String?) = Suggestion(emoji, aisle)
+    private fun s(emoji: String, aisles: List<String>?) = Suggestion(emoji, aisles.orEmpty())
 
     private val aisleDefaults: Map<String, String> =
-        DEFAULT_CATEGORIES.associate { (name, icon) -> nameKey(name) to icon }
+        DEFAULT_CATEGORIES.associate { (name, icon) -> nameKey(name) to icon } + mapOf(
+            // Names used before the Walmart-style layout.
+            "bakery" to "🍞", "frozen" to "❄️", "baking" to "🧁", "canned and dry goods" to "🥫",
+        )
 
     /** An aisle's emoji: its own, or the default for its name, or a basket. */
     fun forAisle(category: Category?): String {
@@ -46,7 +54,7 @@ object Emoji {
     private val phrases = listOf(
         "ice cream" to s("🍦", FROZEN), "sour cream" to s("🥛", DAIRY), "whipping cream" to s("🥛", DAIRY),
         "cream cheese" to s("🧀", DAIRY), "cottage cheese" to s("🧀", DAIRY),
-        "peanut butter" to s("🥜", PANTRY), "maple syrup" to s("🍁", PANTRY), "olive oil" to s("🫒", PANTRY),
+        "peanut butter" to s("🥜", PANTRY), "maple syrup" to s("🍁", BREAKFAST), "pancake mix" to s("🥞", BREAKFAST), "olive oil" to s("🫒", PANTRY),
         "chocolate chip" to s("🍪", BAKING), "baking soda" to s("🧂", BAKING), "baking powder" to s("🧂", BAKING),
         "cake mix" to s("🍰", BAKING), "icing sugar" to s("🍬", BAKING), "brown sugar" to s("🍬", BAKING),
         "hot dog bun" to s("🌭", BAKERY), "hamburger bun" to s("🍔", BAKERY), "hot dog" to s("🌭", MEAT),
@@ -113,8 +121,9 @@ object Emoji {
         "vanilla" to s("🍦", BAKING), "cocoa" to s("🍫", BAKING),
         // Canned and dry goods
         "rice" to s("🍚", PANTRY), "pasta" to s("🍝", PANTRY), "spaghetti" to s("🍝", PANTRY),
-        "macaroni" to s("🍝", PANTRY), "noodle" to s("🍜", PANTRY), "cereal" to s("🥣", PANTRY),
-        "oat" to s("🥣", PANTRY), "oatmeal" to s("🥣", PANTRY), "soup" to s("🥫", PANTRY),
+        "macaroni" to s("🍝", PANTRY), "noodle" to s("🍜", PANTRY), "cereal" to s("🥣", BREAKFAST),
+        "oat" to s("🥣", BREAKFAST), "oatmeal" to s("🥣", BREAKFAST),
+        "pancake" to s("🥞", BREAKFAST), "syrup" to s("🍁", BREAKFAST), "granola" to s("🥣", BREAKFAST), "soup" to s("🥫", PANTRY),
         "bean" to s("🫘", PANTRY), "lentil" to s("🫘", PANTRY), "tuna" to s("🐟", PANTRY),
         "peanut" to s("🥜", PANTRY), "nut" to s("🥜", PANTRY), "almond" to s("🥜", PANTRY),
         "honey" to s("🍯", PANTRY), "jam" to s("🍓", PANTRY), "ketchup" to s("🍅", PANTRY),
@@ -124,12 +133,14 @@ object Emoji {
         "taco" to s("🌮", PANTRY),
         // Snacks
         "chip" to s("🍟", SNACKS), "popcorn" to s("🍿", SNACKS), "pretzel" to s("🥨", SNACKS),
-        "cracker" to s("🍘", SNACKS), "cookie" to s("🍪", SNACKS), "chocolate" to s("🍫", SNACKS),
-        "candy" to s("🍬", SNACKS), "gum" to s("🍬", SNACKS),
+        "cracker" to s("🍘", SNACKS), "cookie" to s("🍪", SNACKS), "chocolate" to s("🍫", CANDY),
+        "candy" to s("🍬", CANDY), "gum" to s("🍬", CANDY), "mint" to s("🍬", CANDY),
+        "gummy" to s("🍬", CANDY), "gummies" to s("🍬", CANDY), "licorice" to s("🍬", CANDY),
         // Beverages
         "coffee" to s("☕", DRINKS), "tea" to s("🍵", DRINKS), "juice" to s("🧃", DRINKS),
         "water" to s("💧", DRINKS), "pop" to s("🥤", DRINKS), "soda" to s("🥤", DRINKS),
-        "beer" to s("🍺", DRINKS), "wine" to s("🍷", DRINKS),
+        "beer" to s("🍺", ALCOHOL), "wine" to s("🍷", ALCOHOL), "champagne" to s("🍾", ALCOHOL),
+        "vodka" to s("🍸", ALCOHOL), "whisk" to s("🥃", ALCOHOL), "rum" to s("🥃", ALCOHOL), "cider" to s("🍺", ALCOHOL),
         // Household
         "soap" to s("🧼", HOUSEHOLD), "detergent" to s("🧺", HOUSEHOLD), "laundry" to s("🧺", HOUSEHOLD),
         "sponge" to s("🧽", HOUSEHOLD), "batter" to s("🔋", HOUSEHOLD), "candle" to s("🕯️", HOUSEHOLD),
@@ -173,7 +184,7 @@ object Emoji {
         return when {
             found == null && frozen -> Suggestion("❄️", FROZEN)
             found == null -> null
-            frozen -> found.copy(aisle = FROZEN)
+            frozen -> found.copy(aisles = FROZEN)
             else -> found
         }
     }
@@ -181,8 +192,11 @@ object Emoji {
     /** Suggested emoji for a name, or null. */
     fun suggest(name: String): String? = suggestFor(name)?.emoji
 
-    /** Suggested default aisle name for an item name ("Produce"), or null. */
-    fun suggestAisleName(name: String): String? = suggestFor(name)?.aisle
+    /** Aisle names an item usually lives under, best first ("Produce"), or empty if there's no idea. */
+    fun suggestAisleNames(name: String): List<String> = suggestFor(name)?.aisles.orEmpty()
+
+    /** The best aisle name for an item, or null. */
+    fun suggestAisleName(name: String): String? = suggestAisleNames(name).firstOrNull()
 
     /** Choices in the emoji picker, roughly grouped like a store. */
     val picker = listOf(
@@ -192,9 +206,9 @@ object Emoji {
         "🍞", "🥖", "🥯", "🥐", "🫓", "🧁", "🍰", "🥧", "🍪", "🍩", "🌾", "🧂", "🍯", "🍁",
         "🥛", "🧀", "🧈", "🥚", "🍦", "🍨", "🧇", "🧊",
         "🥩", "🍗", "🍖", "🥓", "🌭", "🍔", "🐟", "🦐", "🦀", "🦃",
-        "🍚", "🍝", "🍜", "🥣", "🥫", "🫙", "🍕", "🌮", "🥪", "🍳",
+        "🍚", "🍝", "🍜", "🥣", "🥞", "🥫", "🫙", "🍕", "🌮", "🥪", "🍳",
         "🍿", "🥨", "🍘", "🍟", "🍫", "🍬", "🍭",
-        "☕", "🍵", "🧃", "🥤", "💧", "🍺", "🍷",
+        "☕", "🍵", "🧃", "🥤", "💧", "🍺", "🍷", "🍾", "🥃",
         "❄️", "🧻", "🧼", "🧽", "🧺", "🧴", "🪥", "🗑️", "💡", "🔋", "🕯️",
         "💊", "🩹", "🤧", "👶", "🐱", "🐶", "🐾",
         "🎁", "🎀", "💌", "📚", "🧸", "🎲", "🧦", "👕", "💐", "🪴", "🛠️", "🛒",

@@ -205,6 +205,48 @@ class LarderStore private constructor(private val file: File) {
         }
     }
 
+    // ---- Aisles ------------------------------------------------------------
+    // Aisles belong to a household (householdId set) or to you alone (null), like lists.
+
+    /** Adds an aisle at the end of the household's (or your personal) aisles. */
+    fun addCategory(householdId: String?, name: String, icon: String) = mutate { d ->
+        val last = d.categories.filter { it.householdId == householdId }.maxOfOrNull { it.sortOrder } ?: 0
+        val category = Category(
+            id = Ids.newId(),
+            name = name.trim(),
+            sortOrder = last + 10,
+            householdId = householdId,
+            ownerId = syncUserId,
+            icon = icon,
+        )
+        d.copy(categories = d.categories + category)
+    }
+
+    fun updateCategory(categoryId: String, name: String, icon: String) = mutate { d ->
+        d.copy(categories = d.categories.map { if (it.id == categoryId) it.copy(name = name.trim(), icon = icon) else it })
+    }
+
+    /** Moves an aisle up (by = -1) or down (by = 1), renumbering its household's aisles 10, 20, 30… */
+    fun moveCategory(categoryId: String, by: Int) = mutate { d ->
+        val target = d.categories.find { it.id == categoryId } ?: return@mutate d
+        val ordered = d.categories.filter { it.householdId == target.householdId }.sortedBy { it.sortOrder }.toMutableList()
+        val from = ordered.indexOfFirst { it.id == categoryId }
+        val to = (from + by).coerceIn(0, ordered.lastIndex)
+        if (from == to) return@mutate d
+        ordered.add(to, ordered.removeAt(from))
+        val renumbered = ordered.mapIndexed { i, c -> c.copy(sortOrder = (i + 1) * 10) }.associateBy { it.id }
+        d.copy(categories = d.categories.map { renumbered[it.id] ?: it })
+    }
+
+    /** Deletes an aisle. Its items become Uncategorized, and the app forgets it for those names. */
+    fun deleteCategory(categoryId: String) = mutate { d ->
+        d.copy(
+            categories = d.categories.filterNot { it.id == categoryId },
+            items = d.items.map { if (it.categoryId == categoryId) it.copy(categoryId = null) else it },
+            itemMemory = d.itemMemory.filterValues { it != categoryId },
+        )
+    }
+
     // ---- Sync support ------------------------------------------------------
 
     /**
@@ -316,20 +358,30 @@ class LarderStore private constructor(private val file: File) {
     /** Compares two states and queues an op for every added, changed or removed record. */
     private fun queueChanges(old: LarderData, new: LarderData): List<PendingOp> {
         var outbox = new.outbox
-        fun <T> diff(collection: String, before: List<T>, after: List<T>, id: (T) -> String) {
+        fun <T> diff(
+            collection: String,
+            before: List<T>,
+            after: List<T>,
+            upserts: Boolean = true,
+            deletes: Boolean = true,
+            id: (T) -> String,
+        ) {
             val beforeById = before.associateBy(id)
             val afterIds = after.map(id).toSet()
-            for (record in after) {
+            if (upserts) for (record in after) {
                 if (beforeById[id(record)] != record) outbox = enqueue(outbox, collection, id(record), OpKind.UPSERT)
             }
-            for (record in before) {
+            if (deletes) for (record in before) {
                 if (id(record) !in afterIds) outbox = enqueue(outbox, collection, id(record), OpKind.DELETE)
             }
         }
-        diff(Collections.CATEGORIES, old.categories, new.categories) { it.id }
+        // New and changed aisles first, so items can be filed in them...
+        diff(Collections.CATEGORIES, old.categories, new.categories, deletes = false) { it.id }
         diff(Collections.LISTS, old.lists, new.lists) { it.id }
         // Parents before sub-items, so a parent always reaches the server first.
         diff(Collections.ITEMS, old.items, new.items.sortedBy { if (it.parentId == null) 0 else 1 }) { it.id }
+        // ...and deleted aisles last, after their items have been moved out of them.
+        diff(Collections.CATEGORIES, old.categories, new.categories, upserts = false) { it.id }
         return outbox
     }
 
