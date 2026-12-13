@@ -89,7 +89,20 @@ class AisleSuggestionTest {
 
     @Test
     fun giftsHaveNoAisle() {
-        assertEquals(null, Emoji.suggestAisleName("Board game"))
-        assertEquals("🎲", Emoji.suggest("Board game"))
+        assertEquals(null, Emoji.suggestAisleName("Gift card"))
+        assertEquals("💌", Emoji.suggest("Gift card"))
+    }
+
+    @Test
+    fun generalMerchandise() {
+        assertEquals("Toys", Emoji.suggestAisleName("Board game"))
+        assertEquals("Clothes", Emoji.suggestAisleName("Wool socks"))
+        assertEquals("Electronics", Emoji.suggestAisleName("USB-C charger"))
+        assertEquals("Electronics", Emoji.suggestAisleName("AA batteries"))
+        assertEquals("Camping", Emoji.suggestAisleName("Propane"))
+        assertEquals("Automotive", Emoji.suggestAisleName("Windshield washer fluid"))
+        assertEquals("Seasonal", Emoji.suggestAisleName("Wrapping paper"))
+        assertEquals("Pantry Staples", Emoji.suggestAisleName("Olive oil"))
+        assertEquals("Automotive", Emoji.suggestAisleName("Motor oil"))
     }
 }

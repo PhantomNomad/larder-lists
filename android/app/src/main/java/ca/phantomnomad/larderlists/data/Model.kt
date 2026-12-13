@@ -139,6 +139,13 @@ val DEFAULT_CATEGORIES = listOf(
     "Household" to "🧻",
     "Pet" to "🐾",
     "Pharmacy" to "💊",
+    "Clothes" to "👕",
+    "Electronics" to "🔌",
+    "Toys" to "🧸",
+    "Sporting Goods" to "⚽",
+    "Camping" to "⛺",
+    "Automotive" to "🚗",
+    "Seasonal" to "🎄",
 )
 
 /** 15-character lowercase ids, the same format PocketBase uses, so records can keep their id when synced. */

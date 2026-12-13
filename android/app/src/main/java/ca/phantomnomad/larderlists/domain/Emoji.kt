@@ -29,6 +29,13 @@ object Emoji {
     private val HOUSEHOLD = listOf("Household")
     private val PET = listOf("Pet", "Pets")
     private val PHARMACY = listOf("Pharmacy", "Health and Beauty")
+    private val CLOTHES = listOf("Clothes", "Clothing", "Apparel")
+    private val ELECTRONICS = listOf("Electronics")
+    private val TOYS = listOf("Toys")
+    private val SPORTS = listOf("Sporting Goods", "Sports")
+    private val CAMPING = listOf("Camping") + SPORTS
+    private val AUTOMOTIVE = listOf("Automotive", "Auto")
+    private val SEASONAL = listOf("Seasonal", "Holiday")
 
     /** What a word or phrase suggests: an emoji, and the aisle names it usually lives under (best first). */
     data class Suggestion(val emoji: String, val aisles: List<String>)
@@ -66,6 +73,10 @@ object Emoji {
         "hand soap" to s("🧼", HOUSEHOLD), "garbage bag" to s("🗑️", HOUSEHOLD), "trash bag" to s("🗑️", HOUSEHOLD),
         "plastic wrap" to s("🧻", HOUSEHOLD), "aluminum foil" to s("🧻", HOUSEHOLD),
         "cat food" to s("🐱", PET), "cat litter" to s("🐱", PET), "dog food" to s("🐶", PET), "dog treat" to s("🐶", PET),
+        "motor oil" to s("🛢️", AUTOMOTIVE), "washer fluid" to s("🚗", AUTOMOTIVE), "windshield washer" to s("🚗", AUTOMOTIVE),
+        "phone case" to s("📱", ELECTRONICS), "sleeping bag" to s("⛺", CAMPING), "bug spray" to s("🦟", CAMPING),
+        "christmas light" to s("🎄", SEASONAL), "wrapping paper" to s("🎁", SEASONAL), "gift bag" to s("🎁", SEASONAL),
+        "board game" to s("🎲", TOYS),
     )
 
     /**
@@ -143,7 +154,7 @@ object Emoji {
         "vodka" to s("🍸", ALCOHOL), "whisk" to s("🥃", ALCOHOL), "rum" to s("🥃", ALCOHOL), "cider" to s("🍺", ALCOHOL),
         // Household
         "soap" to s("🧼", HOUSEHOLD), "detergent" to s("🧺", HOUSEHOLD), "laundry" to s("🧺", HOUSEHOLD),
-        "sponge" to s("🧽", HOUSEHOLD), "batter" to s("🔋", HOUSEHOLD), "candle" to s("🕯️", HOUSEHOLD),
+        "sponge" to s("🧽", HOUSEHOLD), "batter" to s("🔋", ELECTRONICS), "candle" to s("🕯️", HOUSEHOLD),
         "bulb" to s("💡", HOUSEHOLD), "garbage" to s("🗑️", HOUSEHOLD), "trash" to s("🗑️", HOUSEHOLD),
         "foil" to s("🧻", HOUSEHOLD), "napkin" to s("🧻", HOUSEHOLD), "tissue" to s("🤧", HOUSEHOLD),
         "bleach" to s("🧴", HOUSEHOLD), "cleaner" to s("🧴", HOUSEHOLD),
@@ -154,10 +165,35 @@ object Emoji {
         "vitamin" to s("💊", PHARMACY), "bandage" to s("🩹", PHARMACY), "diaper" to s("👶", PHARMACY),
         // Pet
         "litter" to s("🐱", PET), "kibble" to s("🐶", PET),
+        // Clothes
+        "sock" to s("🧦", CLOTHES), "shirt" to s("👕", CLOTHES), "pant" to s("👖", CLOTHES), "jean" to s("👖", CLOTHES),
+        "underwear" to s("🩲", CLOTHES), "jacket" to s("🧥", CLOTHES), "coat" to s("🧥", CLOTHES),
+        "glove" to s("🧤", CLOTHES), "mitt" to s("🧤", CLOTHES), "toque" to s("🧢", CLOTHES), "hat" to s("🧢", CLOTHES),
+        "shoe" to s("👟", CLOTHES), "boot" to s("🥾", CLOTHES), "pajama" to s("👕", CLOTHES), "pyjama" to s("👕", CLOTHES),
+        // Electronics
+        "charger" to s("🔌", ELECTRONICS), "cable" to s("🔌", ELECTRONICS), "usb" to s("🔌", ELECTRONICS),
+        "hdmi" to s("🔌", ELECTRONICS), "headphone" to s("🎧", ELECTRONICS), "earbud" to s("🎧", ELECTRONICS),
+        "speaker" to s("🔊", ELECTRONICS), "printer" to s("🖨️", ELECTRONICS), "ink" to s("🖨️", ELECTRONICS),
+        "tv" to s("📺", ELECTRONICS), "phone" to s("📱", ELECTRONICS),
+        // Toys
+        "toy" to s("🧸", TOYS), "lego" to s("🧱", TOYS), "puzzle" to s("🧩", TOYS), "doll" to s("🪆", TOYS),
+        "game" to s("🎲", TOYS), "crayon" to s("🖍️", TOYS),
+        // Sporting goods
+        "ball" to s("⚽", SPORTS), "hockey" to s("🏒", SPORTS), "skate" to s("⛸️", SPORTS), "fishing" to s("🎣", SPORTS),
+        "golf" to s("⛳", SPORTS), "bike" to s("🚲", SPORTS), "bicycle" to s("🚲", SPORTS), "yoga" to s("🧘", SPORTS),
+        // Camping
+        "camping" to s("⛺", CAMPING), "tent" to s("⛺", CAMPING), "propane" to s("🔥", CAMPING),
+        "lantern" to s("🏮", CAMPING), "cooler" to s("🧊", CAMPING), "firewood" to s("🪵", CAMPING),
+        // Automotive
+        "antifreeze" to s("🚗", AUTOMOTIVE), "wiper" to s("🚗", AUTOMOTIVE), "tire" to s("🛞", AUTOMOTIVE),
+        "car" to s("🚗", AUTOMOTIVE),
+        // Seasonal
+        "christmas" to s("🎄", SEASONAL), "halloween" to s("🎃", SEASONAL), "easter" to s("🐣", SEASONAL),
+        "ornament" to s("🎄", SEASONAL), "decoration" to s("🎄", SEASONAL), "wrapping" to s("🎀", SEASONAL),
+        "costume" to s("🎃", SEASONAL),
         // Gifts and everything else (no usual aisle)
-        "gift" to s("🎁", null), "card" to s("💌", null), "book" to s("📚", null), "toy" to s("🧸", null),
-        "game" to s("🎲", null), "sock" to s("🧦", null), "shirt" to s("👕", null), "flower" to s("💐", HOUSEHOLD),
-        "plant" to s("🪴", null), "wrapping" to s("🎀", null),
+        "gift" to s("🎁", null), "card" to s("💌", null), "book" to s("📚", null),
+        "flower" to s("💐", HOUSEHOLD), "plant" to s("🪴", null),
     )
 
     private fun matches(token: String, word: String): Boolean =
@@ -211,6 +247,10 @@ object Emoji {
         "☕", "🍵", "🧃", "🥤", "💧", "🍺", "🍷", "🍾", "🥃",
         "❄️", "🧻", "🧼", "🧽", "🧺", "🧴", "🪥", "🗑️", "💡", "🔋", "🕯️",
         "💊", "🩹", "🤧", "👶", "🐱", "🐶", "🐾",
-        "🎁", "🎀", "💌", "📚", "🧸", "🎲", "🧦", "👕", "💐", "🪴", "🛠️", "🛒",
+        "👕", "👖", "🧥", "🧤", "🧢", "🧦", "👟", "🥾",
+        "🔌", "🔋", "🎧", "📱", "📺", "🖨️",
+        "🧸", "🧩", "🧱", "🎲", "🖍️", "⚽", "🏒", "⛸️", "🎣", "⛳", "🚲",
+        "⛺", "🔥", "🪵", "🏮", "🚗", "🛞", "🛢️",
+        "🎄", "🎃", "🐣", "🎁", "🎀", "💌", "📚", "💐", "🪴", "🛠️", "🛒",
     ).distinct()
 }
