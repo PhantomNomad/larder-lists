@@ -20,6 +20,13 @@ const DEFAULT_CATEGORIES = [
   ["Household", "🧻"],
   ["Pet", "🐾"],
   ["Pharmacy", "💊"],
+  ["Clothes", "👕"],
+  ["Electronics", "🔌"],
+  ["Toys", "🧸"],
+  ["Sporting Goods", "⚽"],
+  ["Camping", "⛺"],
+  ["Automotive", "🚗"],
+  ["Seasonal", "🎄"],
 ];
 
 function exists(app, collection, filter, params) {

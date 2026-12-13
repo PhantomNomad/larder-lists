@@ -17,3 +17,10 @@
 🧻 Household
 🐾 Pet
 💊 Pharmacy
+👕 Clothes
+🔌 Electronics
+🧸 Toys
+⚽ Sporting Goods
+⛺ Camping
+🚗 Automotive
+🎄 Seasonal
