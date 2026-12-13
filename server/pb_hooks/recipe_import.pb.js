@@ -34,7 +34,8 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
   }
 
   const instructions = [
-    "Make one combined grocery shopping list for everything in these recipes, by calling the shopping_list tool.",
+    "Make one combined grocery shopping list for everything in these recipes.",
+    "Reply only by calling the shopping_list tool once, with every item. Don't write anything else.",
     "",
     "Rules:",
     "- One item per thing to buy. Merge the same ingredient across all the recipes into a single item.",
@@ -105,9 +106,12 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
       body: JSON.stringify({
         model: model,
         max_tokens: 8000,
-        system: "You turn recipes into a combined grocery shopping list for a family's shared shopping-list app.",
+        system: "You turn recipes into a combined grocery shopping list for a family's shared shopping-list app. " +
+          "You always answer by calling the shopping_list tool.",
         tools: [tool],
-        tool_choice: { type: "tool", name: "shopping_list" },
+        // Some models don't allow forcing a particular tool, so let the model choose; the
+        // instructions tell it to use the tool, and a plain-JSON answer is accepted below too.
+        tool_choice: { type: "auto" },
         messages: [{ role: "user", content: content }],
       }),
     });
@@ -128,6 +132,22 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
     if (block.type === "tool_use" && block.input && Array.isArray(block.input.items)) {
       items = block.input.items;
       break;
+    }
+  }
+  if (items === null) {
+    // Fallback: the model answered in text. Accept a JSON object with an "items" array in it.
+    for (const block of blocks) {
+      if (block.type !== "text" || !block.text) continue;
+      const start = block.text.indexOf("{");
+      const end = block.text.lastIndexOf("}");
+      if (start < 0 || end <= start) continue;
+      try {
+        const parsed = JSON.parse(block.text.substring(start, end + 1));
+        if (parsed && Array.isArray(parsed.items)) {
+          items = parsed.items;
+          break;
+        }
+      } catch (_) {}
     }
   }
   if (items === null) {
