@@ -28,7 +28,32 @@ The container listens on `127.0.0.1:18090` only (change it with `LARDER_PORT` in
 
 ## Backups
 
-Everything lives in `server/pb_data/`. Stop the container (or use **Settings → Backups** in the admin UI) and copy that folder.
+`backup.sh` makes one encrypted archive of `pb_data` (the database and uploads) and `.env` (your API key), keeps two weeks of them in `/var/backups/larder`, and can copy each one to a cloud folder with [rclone](https://rclone.org) (Nextcloud, or anything else rclone supports). Larder pauses for a second or two while its data is copied.
+
+Set it up once:
+
+```bash
+# 1. A passphrase for the archives. Also save it in your password manager: without it the backups can't be opened.
+sudo mkdir -p /root/.config/larder-backup
+sudo sh -c 'umask 077; head -c 32 /dev/urandom | base64 > /root/.config/larder-backup/passphrase'
+sudo cat /root/.config/larder-backup/passphrase
+
+# 2. Optional: tell rclone about your Nextcloud (use an app password from Nextcloud's
+#    Settings > Security > Devices & sessions, not your login password).
+sudo rclone config create nextcloud webdav \
+    url=https://cloud.example.com/remote.php/dav/files/USERNAME/ vendor=nextcloud \
+    user=USERNAME pass="$(rclone obscure 'APP-PASSWORD')"
+
+# 3. Try it.
+sudo RCLONE_REMOTE=nextcloud:Backups/larder ./backup.sh
+
+# 4. Run it every night (edit the paths in the .service file first if your clone is elsewhere).
+sudo cp deploy/systemd/larder-backup.service deploy/systemd/larder-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now larder-backup.timer
+```
+
+To restore: `gpg -d larder-DATE.tar.gz.gpg | tar -xz`, stop the container, put `pb_data` and `.env` back in `server/`, and start it again.
 
 ## What's in here
 
