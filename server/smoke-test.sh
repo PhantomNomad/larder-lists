@@ -100,7 +100,7 @@ api POST /api/collections/households/records "$ALICE" "$(jq -n --arg o "$ALICE_I
 check "Alice can create a household" 200 "$STATUS"
 HOUSE=$(echo "$BODY" | jq -r .id)
 check "hook made Alice a member" 1 "$(count "$ALICE" household_members "household = '$HOUSE'")"
-check "hook seeded 13 default aisles" 13 "$(count "$ALICE" categories "household = '$HOUSE'")"
+check "hook seeded 16 default aisles" 16 "$(count "$ALICE" categories "household = '$HOUSE'")"
 api POST /api/collections/households/records "$BOB" "$(jq -n --arg o "$ALICE_ID" '{name:"Fake",owner:$o}')"
 check "Bob can't create a household owned by Alice" 400 "$STATUS"
 

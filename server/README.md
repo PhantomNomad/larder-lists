@@ -60,3 +60,11 @@ PB_ADMIN_EMAIL=you@example.com ./verify-user.sh name@example.com    # verify one
 ```
 
 Verifying someone also applies any household or list invites waiting for them. You can do the same in the admin UI: **Collections → users →** open the user **→** switch on **verified**. Only verify addresses you know belong to the person, since verification is what stops someone signing up with another person's email to grab their invites.
+
+## Changing a household's aisles
+
+`set-aisles.sh` reshapes a household's aisles to match a layout file: it renames, reorders and adds aisles, and never deletes any (items stay in their aisles). `layouts/walmart.txt` follows a Walmart Supercenter's grocery sections; copy it to make your own store's layout.
+
+```bash
+PB_ADMIN_EMAIL=you@example.com ./set-aisles.sh "Our Home" layouts/walmart.txt
+```

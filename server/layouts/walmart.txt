@@ -1,0 +1,19 @@
+# Walmart Supercenter grocery sections, in this order.
+# Each line:  EMOJI NAME            or   EMOJI NAME <- OLD NAME | OTHER OLD NAME
+# "<- OLD NAME" renames an existing aisle (keeping its items) instead of adding a new one.
+🥕 Produce
+🥩 Meat and Seafood
+🧀 Deli
+🥛 Dairy and Eggs
+🍞 Bread and Bakery <- Bakery
+❄️ Frozen Foods <- Frozen
+🥫 Pantry Staples <- Canned and Dry Goods
+🥣 Breakfast and Cereal
+🧁 Baking Supplies <- Baking
+🍿 Snacks
+🍬 Candy
+🥤 Beverages
+🍷 Alcohol
+🧻 Household
+🐾 Pet
+💊 Pharmacy
