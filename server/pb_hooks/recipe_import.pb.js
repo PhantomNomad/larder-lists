@@ -1,0 +1,140 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+// Recipe import: turns a recipe PDF or pasted recipe text into one combined shopping list, using
+// Anthropic's Claude API. Turned on by setting ANTHROPIC_API_KEY for the container (see server/README.md).
+//
+// Each handler runs in its own JS context, so everything it needs is defined inside it.
+
+// Lets the app know whether to show "Import recipe…".
+routerAdd("GET", "/api/larder/features", (e) => {
+  return e.json(200, { recipeImport: !!$os.getenv("ANTHROPIC_API_KEY") });
+});
+
+// Body: { "pdf": "<base64>" } or { "text": "..." }, plus "aisles": ["Produce", ...] to file items under.
+// Reply: { "items": [ { name, quantity, recipes, aisle, emoji, staple, optional, note } ] }
+routerAdd("POST", "/api/larder/import-recipe", (e) => {
+  const apiKey = $os.getenv("ANTHROPIC_API_KEY");
+  if (!apiKey) {
+    return e.json(503, { message: "Recipe import isn't set up on this server." });
+  }
+  // Only accounts the server's owner has verified may spend the API budget.
+  if (!e.auth || !e.auth.verified()) {
+    return e.json(403, { message: "Only verified accounts can import recipes. Ask whoever runs your server to verify you." });
+  }
+
+  const body = e.requestInfo().body || {};
+  const pdf = typeof body.pdf === "string" ? body.pdf : "";
+  const text = typeof body.text === "string" ? body.text : "";
+  const aisles = Array.isArray(body.aisles) ? body.aisles.map((a) => String(a)).slice(0, 60) : [];
+  if (!pdf && !text.trim()) {
+    return e.json(400, { message: "Send a PDF or some recipe text." });
+  }
+  if (text.length > 200000) {
+    return e.json(400, { message: "That's too much text for one import. Try one or a few recipes at a time." });
+  }
+
+  const instructions = [
+    "Make one combined grocery shopping list for everything in these recipes, by calling the shopping_list tool.",
+    "",
+    "Rules:",
+    "- One item per thing to buy. Merge the same ingredient across all the recipes into a single item.",
+    "- Split lines that name several ingredients. \"2 carrots and 1 parsnip\" is two items; \"Crust: flour, salt, lard\" is three.",
+    "- When a line offers alternatives (\"butter or lard\"), use the first one as the item and put the others in note, like \"or lard\".",
+    "- Add up the quantities of each item across recipes. Convert to one sensible unit when the units are compatible",
+    "  (tsp/tbsp/cup, g/kg, ml/l, counts). If some can't be combined (\"1 tsp\" and \"a pinch\"), give the total of what can be",
+    "  added and append the rest, like \"1 1/2 tsp + a pinch\". Keep the recipe's measuring system (metric if it uses metric).",
+    "- Leave out water, and things that come from another recipe in the same document (like a sauce made earlier).",
+    "- staple: true only for basics nearly every kitchen already has: salt, black pepper, cooking oil, white sugar.",
+    "- optional: true when the recipe says the ingredient is optional.",
+    "- name: what you'd write on a shopping list, in sentence case (\"Carrots\", \"Ground ginger\", \"Bone-in leg of lamb\").",
+    "- recipes: the short names of the recipes that use the item.",
+    "- emoji: one emoji that fits the item.",
+    aisles.length
+      ? "- aisle: the best match from exactly these aisle names, or an empty string if none fits: " + aisles.map((a) => "\"" + a + "\"").join(", ")
+      : "- aisle: an empty string.",
+  ].join("\n");
+
+  const tool = {
+    name: "shopping_list",
+    description: "The combined shopping list for the recipes.",
+    input_schema: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              quantity: { type: "string", description: "Total amount to buy, or empty if unknown." },
+              recipes: { type: "array", items: { type: "string" } },
+              aisle: { type: "string" },
+              emoji: { type: "string" },
+              staple: { type: "boolean" },
+              optional: { type: "boolean" },
+              note: { type: "string", description: "Alternatives or buying hints, or empty." },
+            },
+            required: ["name", "quantity", "recipes", "aisle", "emoji", "staple", "optional", "note"],
+          },
+        },
+      },
+      required: ["items"],
+    },
+  };
+
+  const content = [];
+  if (pdf) {
+    content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf } });
+  } else {
+    content.push({ type: "text", text: "<recipes>\n" + text + "\n</recipes>" });
+  }
+  content.push({ type: "text", text: instructions });
+
+  const model = $os.getenv("LARDER_AI_MODEL") || "claude-sonnet-5-5";
+  let res;
+  try {
+    res = $http.send({
+      url: "https://api.anthropic.com/v1/messages",
+      method: "POST",
+      timeout: 180,
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: model,
+        max_tokens: 8000,
+        system: "You turn recipes into a combined grocery shopping list for a family's shared shopping-list app.",
+        tools: [tool],
+        tool_choice: { type: "tool", name: "shopping_list" },
+        messages: [{ role: "user", content: content }],
+      }),
+    });
+  } catch (err) {
+    return e.json(502, { message: "Couldn't reach the AI service: " + err });
+  }
+
+  const reply = res.json || {};
+  if (res.statusCode !== 200) {
+    const detail = reply.error && reply.error.message ? reply.error.message : "no details";
+    e.app.logger().error("Recipe import failed", "status", res.statusCode, "detail", detail);
+    return e.json(502, { message: "The AI service replied " + res.statusCode + ": " + detail });
+  }
+
+  const blocks = reply.content || [];
+  let items = null;
+  for (const block of blocks) {
+    if (block.type === "tool_use" && block.input && Array.isArray(block.input.items)) {
+      items = block.input.items;
+      break;
+    }
+  }
+  if (items === null) {
+    return e.json(502, { message: "The AI service didn't return a shopping list. Try again, or try pasting the text instead." });
+  }
+
+  e.app.logger().info("Recipe import", "user", e.auth.id, "items", items.length,
+    "input_tokens", reply.usage ? reply.usage.input_tokens : 0, "output_tokens", reply.usage ? reply.usage.output_tokens : 0);
+  return e.json(200, { items: items, model: model });
+}, $apis.requireAuth("users"));

@@ -68,3 +68,19 @@ Verifying someone also applies any household or list invites waiting for them. Y
 ```bash
 PB_ADMIN_EMAIL=you@example.com ./set-aisles.sh "Our Home" layouts/walmart.txt
 ```
+
+## Recipe import (optional)
+
+With an Anthropic API key, the app can turn a recipe PDF or pasted recipe text into a combined shopping list: duplicates merged, quantities added up, items filed in your aisles. You review the list in the app before anything is added. Only verified accounts can use it.
+
+1. Create an API key at [console.anthropic.com](https://console.anthropic.com) and set a monthly spending limit there.
+2. Put it in `server/.env` (git ignores this file):
+   ```bash
+   echo 'ANTHROPIC_API_KEY=sk-ant-...' >> .env
+   chmod 600 .env
+   ```
+   Optionally pick another model with `LARDER_AI_MODEL=...` (default `claude-sonnet-5-5`; a Haiku model is cheaper and fine for simple recipes).
+3. Apply it: `docker compose up -d` (a restart doesn't re-read `.env`; `up -d` recreates the container with the new settings).
+4. Try it without the app: `LARDER_EMAIL=you@example.com ./test-import.sh recipes.pdf`
+
+Leave `ANTHROPIC_API_KEY` unset and the app hides the import option.

@@ -1,5 +1,6 @@
-# Server data (database, uploads) — never commit
+# Server data (database, uploads) and secrets — never commit
 server/pb_data/
+server/.env
 
 # Android / Gradle
 *.iml
