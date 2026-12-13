@@ -12,6 +12,7 @@ services:
       # turn the feature off. LARDER_AI_MODEL picks the Claude model.
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - LARDER_AI_MODEL=${LARDER_AI_MODEL:-claude-sonnet-5-5}
+      - LARDER_AI_MAX_TOKENS=${LARDER_AI_MAX_TOKENS:-20000}
     volumes:
       # All data (SQLite database, uploaded files) lives here. Back up this folder.
       - ./pb_data:/pb/pb_data
