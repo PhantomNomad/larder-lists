@@ -85,6 +85,8 @@ fun ListScreen(
     list: ShoppingList,
     onBack: () -> Unit,
     onOpenAisles: () -> Unit,
+    canImport: Boolean,
+    onImport: () -> Unit,
 ) {
     val listItems = data.items.filter { it.listId == list.id }
     val topLevel = listItems.filter { it.parentId == null }
@@ -152,6 +154,15 @@ fun ListScreen(
                                     menuOpen = false
                                 },
                             )
+                            if (canImport) {
+                                DropdownMenuItem(
+                                    text = { Text("Import recipe…") },
+                                    onClick = {
+                                        menuOpen = false
+                                        onImport()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Aisles…") },
                                 onClick = {

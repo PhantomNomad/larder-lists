@@ -18,6 +18,7 @@ import ca.phantomnomad.larderlists.sync.SyncEngine
 import ca.phantomnomad.larderlists.ui.AccountScreen
 import ca.phantomnomad.larderlists.ui.AislesScreen
 import ca.phantomnomad.larderlists.ui.HouseholdScreen
+import ca.phantomnomad.larderlists.ui.ImportScreen
 import ca.phantomnomad.larderlists.ui.ListScreen
 import ca.phantomnomad.larderlists.ui.ListsScreen
 import ca.phantomnomad.larderlists.ui.theme.LarderListsTheme
@@ -59,6 +60,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
     var showAccount by rememberSaveable { mutableStateOf(false) }
     var openHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAisles by rememberSaveable { mutableStateOf(false) }
+    var showImport by rememberSaveable { mutableStateOf(false) }
+    val canImport by engine.recipeImport.collectAsState()
     val openList = openListId?.let { id -> data.lists.find { it.id == id } }
 
     when {
@@ -77,6 +80,11 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
             )
         }
 
+        openList != null && showImport -> {
+            BackHandler { showImport = false }
+            ImportScreen(engine = engine, store = store, data = data, list = openList, onBack = { showImport = false })
+        }
+
         openList != null && showAisles -> {
             BackHandler { showAisles = false }
             AislesScreen(store = store, data = data, list = openList, onBack = { showAisles = false })
@@ -91,6 +99,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
                 list = openList,
                 onBack = { openListId = null },
                 onOpenAisles = { showAisles = true },
+                canImport = canImport,
+                onImport = { showImport = true },
             )
         }
 

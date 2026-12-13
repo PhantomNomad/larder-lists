@@ -153,6 +153,29 @@ class LarderStore private constructor(private val file: File) {
         d.copy(items = syncParents(items), itemMemory = memory, iconMemory = icons)
     }
 
+    /** Adds several top-level items to the end of a list at once (from recipe import). */
+    fun addItems(listId: String, newItems: List<NewItem>) {
+        if (newItems.isEmpty()) return
+        mutate { d ->
+            var order = d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L
+            val added = newItems.map { n ->
+                order += 1
+                Item(
+                    id = Ids.newId(),
+                    listId = listId,
+                    parentId = null,
+                    name = n.name.trim(),
+                    categoryId = n.categoryId,
+                    quantity = n.quantity.trim(),
+                    note = n.note.trim(),
+                    icon = n.icon,
+                    sortOrder = order,
+                )
+            }
+            d.copy(items = d.items + added)
+        }
+    }
+
     /** Saves edited items, replacing the stored copies with the same ids. */
     fun replaceItems(updated: List<Item>) {
         if (updated.isEmpty()) return

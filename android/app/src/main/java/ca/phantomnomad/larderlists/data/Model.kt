@@ -63,6 +63,27 @@ data class Invite(
     val role: String,
 )
 
+/** One line of a shopping list Claude made from a recipe, before the user reviews it. */
+data class ImportedItem(
+    val name: String,
+    val quantity: String,
+    val recipes: List<String>,
+    val aisle: String,
+    val emoji: String,
+    val staple: Boolean,
+    val optional: Boolean,
+    val note: String,
+)
+
+/** An item to add to a list in one go (from recipe import). */
+data class NewItem(
+    val name: String,
+    val quantity: String,
+    val note: String,
+    val categoryId: String?,
+    val icon: String,
+)
+
 enum class OpKind { UPSERT, DELETE }
 
 /**

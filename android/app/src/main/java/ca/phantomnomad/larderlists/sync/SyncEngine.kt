@@ -2,6 +2,7 @@ package ca.phantomnomad.larderlists.sync
 
 import android.content.Context
 import ca.phantomnomad.larderlists.data.Collections
+import ca.phantomnomad.larderlists.data.ImportedItem
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.OpKind
 import ca.phantomnomad.larderlists.data.PendingOp
@@ -18,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.sse.EventSource
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
@@ -44,6 +46,10 @@ class SyncEngine private constructor(
 
     private val _status = MutableStateFlow<SyncStatus>(SyncStatus.SignedOut)
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
+
+    private val _recipeImport = MutableStateFlow(false)
+    /** True when the server can import recipes (it has an AI key set up). */
+    val recipeImport: StateFlow<Boolean> = _recipeImport.asStateFlow()
 
     private val _session = MutableStateFlow(sessions.load())
     val session: StateFlow<SessionInfo?> = _session.asStateFlow()
@@ -107,6 +113,7 @@ class SyncEngine private constructor(
         // Run the first sync in the engine's own scope: the sign-in screen closes as soon as
         // the session appears, and its coroutines are cancelled with it.
         scope.launch {
+            refreshFeatures()
             syncNow()
             if (foreground) connectRealtime()
         }
@@ -138,6 +145,7 @@ class SyncEngine private constructor(
         if (client == null) return
         scope.launch {
             refreshSession()
+            refreshFeatures()
             syncNow()
             connectRealtime()
         }
@@ -331,6 +339,37 @@ class SyncEngine private constructor(
             // Offline: keep the saved token and try again next time.
         }
     }
+
+    private fun refreshFeatures() {
+        val pb = client ?: return
+        runCatching { _recipeImport.value = pb.features().optBoolean("recipeImport", false) }
+    }
+
+    /**
+     * Sends a recipe PDF (base64) or text to the server, which asks Claude for one combined
+     * shopping list. [aisleNames] are the aisles Claude may file items under. Throws on failure.
+     */
+    suspend fun importRecipe(pdfBase64: String?, text: String?, aisleNames: List<String>): List<ImportedItem> =
+        withContext(Dispatchers.IO) {
+            val (pb, _) = requireSignedIn()
+            val body = JSONObject().put("aisles", JSONArray(aisleNames))
+            if (pdfBase64 != null) body.put("pdf", pdfBase64) else body.put("text", text.orEmpty())
+            val items = pb.importRecipe(body).optJSONArray("items") ?: JSONArray()
+            (0 until items.length()).map { i ->
+                val o = items.getJSONObject(i)
+                val recipes = o.optJSONArray("recipes")
+                ImportedItem(
+                    name = o.optString("name").trim(),
+                    quantity = o.optString("quantity").trim(),
+                    recipes = if (recipes == null) emptyList() else (0 until recipes.length()).map { recipes.optString(it) },
+                    aisle = o.optString("aisle").trim(),
+                    emoji = o.optString("emoji").trim(),
+                    staple = o.optBoolean("staple", false),
+                    optional = o.optBoolean("optional", false),
+                    note = o.optString("note").trim(),
+                )
+            }.filter { it.name.isNotEmpty() }
+        }
 
     private fun scheduleRetry() {
         if (retryJob?.isActive == true) return

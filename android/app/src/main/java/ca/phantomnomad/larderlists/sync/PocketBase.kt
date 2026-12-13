@@ -90,6 +90,16 @@ class PocketBase(baseUrl: String, private val http: OkHttpClient = defaultClient
         request("DELETE", "/api/collections/$collection/records/$id")
     }
 
+    // ---- Recipe import -----------------------------------------------------
+
+    /** { "recipeImport": true } when the server has an AI key set up. */
+    fun features(): JSONObject = request("GET", "/api/larder/features")
+
+    /** Sends a recipe (PDF or text) to be turned into a shopping list. Can take a minute. */
+    fun importRecipe(body: JSONObject): JSONObject = request("POST", "/api/larder/import-recipe", body, slowHttp)
+
+    private val slowHttp: OkHttpClient by lazy { http.newBuilder().readTimeout(240, TimeUnit.SECONDS).build() }
+
     // ---- Realtime ----------------------------------------------------------
 
     /**
@@ -132,12 +142,12 @@ class PocketBase(baseUrl: String, private val http: OkHttpClient = defaultClient
 
     // ---- Plumbing ----------------------------------------------------------
 
-    private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
+    private fun request(method: String, path: String, body: JSONObject? = null, client: OkHttpClient = http): JSONObject {
         val builder = Request.Builder().url(baseUrl + path)
         token?.let { builder.header("Authorization", it) }
         val requestBody = body?.toString()?.toRequestBody(JSON)
         builder.method(method, requestBody)
-        http.newCall(builder.build()).execute().use { response ->
+        client.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw ApiException(response.code, text)
             return if (text.isBlank()) JSONObject() else JSONObject(text)
