@@ -60,6 +60,27 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+/** "Larder Lists 0.5.1 (8)", so you can tell which build is on the phone. */
+@Composable
+private fun AppVersion() {
+    val context = LocalContext.current
+    val text = remember {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val code = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
+            "Larder Lists ${info.versionName} ($code)"
+        }.getOrDefault("Larder Lists")
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+}
+
+@Composable
 fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOpenHousehold: (String) -> Unit) {
     val session by engine.session.collectAsState()
     val status by engine.status.collectAsState()
@@ -92,6 +113,7 @@ fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOp
                 SignedInPanel(engine, current, status, pending = data.outbox.size)
                 HouseholdsSection(engine, data, current.userId, onOpenHousehold)
             }
+            AppVersion()
         }
     }
 }

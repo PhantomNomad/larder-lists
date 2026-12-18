@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -144,6 +145,16 @@ fun DealsScreen(
                             label = { Text(m) },
                         )
                     }
+                }
+            }
+            // With one store picked, a big button for its flier (or fliers) as printed.
+            val storeFlyers = onlyStore?.let { m -> flyers.filter { it.merchant == m && it.viewable } }.orEmpty()
+            storeFlyers.forEachIndexed { i, f ->
+                Button(
+                    onClick = { onOpenFlyer(f.id) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(if (storeFlyers.size == 1) "📰  Open the ${f.merchant} flier" else "📰  ${f.merchant} flier ${i + 1}")
                 }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
