@@ -209,6 +209,11 @@ private fun FlyerView(
         val levels = flyer.resolutions
         val level = levels.indexOfFirst { 1f / it >= s }.let { if (it < 0) levels.lastIndex else it }
 
+        /**
+         * The pieces of zoom level [lvl] on screen, as (address, column, row from the top).
+         * Flipp numbers rows from the bottom of the page up (row 0 is the bottom piece, which is
+         * only partly filled), so the address uses the flipped row number.
+         */
         fun tilesFor(lvl: Int): List<Triple<String, Int, Int>> {
             val res = levels[lvl]
             val span = TILE * res // flier units per piece
@@ -219,8 +224,9 @@ private fun FlyerView(
             val r0 = max(0, floor(originY / span).toInt())
             val r1 = min(rows - 1, floor((originY + viewH / s) / span).toInt())
             val out = mutableListOf<Triple<String, Int, Int>>()
+            val base = IMAGE_HOST + flyer.path.trimStart('/').let { if (it.endsWith("/")) it else "$it/" }
             for (c in c0..c1) for (r in r0..r1) {
-                out += Triple(IMAGE_HOST + flyer.path.trimStart('/').let { if (it.endsWith("/")) it else "$it/" } + "${lvl}_${c}_${r}.jpg", c, r)
+                out += Triple(base + "${lvl}_${c}_${rows - 1 - r}.jpg", c, r)
             }
             return out
         }
