@@ -51,7 +51,19 @@ data class Product(
 )
 
 /** A household: a group of people who share all its lists and aisles. */
-data class Household(val id: String, val name: String, val ownerId: String)
+data class Household(
+    val id: String,
+    val name: String,
+    val ownerId: String,
+    /** Where its store fliers come from, like "T9W1B8"; blank means the server's default. */
+    val postalCode: String = "",
+    /** Which stores' fliers: "grocery", "all", or store names separated by commas; blank means the server's default. */
+    val flyerStores: String = "",
+)
+
+/** "T9W1B8" as "T9W 1B8"; anything else (a US ZIP code) as it is. */
+fun prettyPostal(code: String): String =
+    if (code.length == 6 && code[0].isLetter()) code.substring(0, 3) + " " + code.substring(3) else code
 
 /** Someone in a household. [name] and [email] are copied onto the membership by the server. */
 data class Member(

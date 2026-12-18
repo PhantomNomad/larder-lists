@@ -99,8 +99,13 @@ class PocketBase(baseUrl: String, private val http: OkHttpClient = defaultClient
      * This week's flier deals. With [since] (the "updated" from the last reply), the server answers
      * just {"unchanged": true} when it hasn't fetched new fliers since.
      */
-    fun deals(since: String): JSONObject =
-        request("GET", "/api/larder/deals" + if (since.isBlank()) "" else "?since=" + URLEncoder.encode(since, "UTF-8"))
+    fun deals(since: String, householdId: String): JSONObject {
+        val params = listOfNotNull(
+            householdId.takeIf { it.isNotBlank() }?.let { "household=" + URLEncoder.encode(it, "UTF-8") },
+            since.takeIf { it.isNotBlank() }?.let { "since=" + URLEncoder.encode(it, "UTF-8") },
+        )
+        return request("GET", "/api/larder/deals" + if (params.isEmpty()) "" else "?" + params.joinToString("&"))
+    }
 
     /** Sends a recipe (PDF or text) to be turned into a shopping list. Can take a minute. */
     fun importRecipe(body: JSONObject): JSONObject = request("POST", "/api/larder/import-recipe", body, slowHttp)

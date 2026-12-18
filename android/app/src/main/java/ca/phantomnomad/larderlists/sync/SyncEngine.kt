@@ -28,6 +28,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
+/** The server's store flier settings: on or off, and what households get unless they choose. */
+data class FlyerSettings(val on: Boolean = false, val defaultPostal: String = "", val defaultStores: String = "")
+
 sealed interface SyncStatus {
     data object SignedOut : SyncStatus
     data object Syncing : SyncStatus
@@ -60,6 +63,10 @@ class SyncEngine private constructor(
     fun clearNotice() {
         _notice.value = null
     }
+
+    private val _flyers = MutableStateFlow(FlyerSettings())
+    /** Whether the server fetches store fliers, and its default area and stores. */
+    val flyers: StateFlow<FlyerSettings> = _flyers.asStateFlow()
 
     private val _recipeImport = MutableStateFlow(false)
     /** True when the server can import recipes (it has an AI key set up). */
@@ -291,6 +298,21 @@ class SyncEngine private constructor(
         syncNow()
     }
 
+    /**
+     * Sets where a household's fliers come from: a postal code (blank for the server's default) and
+     * which stores ("grocery", "all", or names separated by commas; blank for the server's default).
+     * The server fetches a new postal code within 15 minutes.
+     */
+    suspend fun setHouseholdFlyers(householdId: String, postalCode: String, stores: String) = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        pb.update(
+            HOUSEHOLDS, householdId,
+            JSONObject().put("postal_code", postalCode.trim()).put("flyer_stores", stores.trim()),
+        )
+        syncNow()
+        runCatching { refreshDeals(pb) }
+    }
+
     suspend fun renameHousehold(householdId: String, name: String) = withContext(Dispatchers.IO) {
         val (pb, _) = requireSignedIn()
         pb.update(HOUSEHOLDS, householdId, JSONObject().put("name", name.trim()))
@@ -372,19 +394,37 @@ class SyncEngine private constructor(
         val pb = client ?: return
         val features = runCatching { pb.features() }.getOrNull() ?: return
         _recipeImport.value = features.optBoolean("recipeImport", false)
-        if (features.optBoolean("flyers", false)) {
+        _flyers.value = FlyerSettings(
+            on = features.optBoolean("flyers", false),
+            defaultPostal = features.optString("flyersDefaultPostal"),
+            defaultStores = features.optString("flyersDefaultStores"),
+        )
+        if (_flyers.value.on) {
             runCatching { refreshDeals(pb) }
         } else if (dealsStore.deals.value.on) {
             dealsStore.clear()
         }
     }
 
+    /**
+     * The household whose fliers this phone shows: your first household by name, or none (the
+     * server's default area) if you're not in one.
+     */
+    private fun dealsHousehold(): String {
+        val d = store.data.value
+        val me = store.syncUserId ?: return ""
+        return d.households
+            .filter { h -> d.members.any { it.householdId == h.id && it.userId == me } }
+            .minByOrNull { it.name.lowercase(Locale.ROOT) }?.id.orEmpty()
+    }
+
     /** Downloads this week's flier deals, unless the server says nothing has changed. */
     private fun refreshDeals(pb: PocketBase) {
         val current = dealsStore.deals.value
-        // Deals saved by an older version of the app are missing fields: fetch them all again.
-        val upToDate = current.on && current.format == Deals.FORMAT
-        val reply = pb.deals(if (upToDate) current.updated else "")
+        val householdId = dealsHousehold()
+        // Deals saved by an older version of the app, or for another household, are fetched again.
+        val upToDate = current.on && current.format == Deals.FORMAT && current.householdId == householdId
+        val reply = pb.deals(if (upToDate) current.updated else "", householdId)
         if (!reply.optBoolean("on", false)) {
             dealsStore.clear()
             return
@@ -414,7 +454,12 @@ class SyncEngine private constructor(
         }
         val fa = reply.optJSONArray("flyers") ?: JSONArray()
         val flyers = (0 until fa.length()).map { DealsStore.flyerFrom(fa.getJSONObject(it)) }
-        dealsStore.replace(Deals(on = true, updated = reply.optString("updated"), deals = deals, flyers = flyers))
+        dealsStore.replace(
+            Deals(
+                on = true, updated = reply.optString("updated"), deals = deals, flyers = flyers,
+                householdId = householdId, area = reply.optString("area"),
+            )
+        )
     }
 
     /**

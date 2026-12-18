@@ -727,7 +727,8 @@ class LarderStore private constructor(private val file: File) {
             })
             put("households", JSONArray().apply {
                 d.households.forEach { h ->
-                    put(JSONObject().put("id", h.id).put("name", h.name).put("ownerId", h.ownerId))
+                    put(JSONObject().put("id", h.id).put("name", h.name).put("ownerId", h.ownerId)
+                        .put("postalCode", h.postalCode).put("flyerStores", h.flyerStores))
                 }
             })
             put("members", JSONArray().apply {
@@ -821,7 +822,10 @@ class LarderStore private constructor(private val file: File) {
                 )
             }
             val households = o.optJSONArray("households").objects().map { h ->
-                Household(h.getString("id"), h.optString("name"), h.optString("ownerId"))
+                Household(
+                    h.getString("id"), h.optString("name"), h.optString("ownerId"),
+                    postalCode = h.optString("postalCode"), flyerStores = h.optString("flyerStores"),
+                )
             }
             val members = o.optJSONArray("members").objects().map { m ->
                 Member(
