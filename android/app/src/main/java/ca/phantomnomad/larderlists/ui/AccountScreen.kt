@@ -58,8 +58,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 /** "Larder Lists 0.5.1 (8)", so you can tell which build is on the phone. */
 @Composable
 private fun AppVersion() {
@@ -80,6 +78,7 @@ private fun AppVersion() {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOpenHousehold: (String) -> Unit) {
     val session by engine.session.collectAsState()
