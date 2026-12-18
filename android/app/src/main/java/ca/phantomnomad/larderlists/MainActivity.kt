@@ -64,6 +64,9 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
     val deals by dealsStore.deals.collectAsState()
     var showDeals by rememberSaveable { mutableStateOf(false) }
     var openFlyerId by rememberSaveable { mutableStateOf<String?>(null) }
+    // The deals page's search and picked store, kept here so they survive opening a flier.
+    var dealsQuery by rememberSaveable { mutableStateOf("") }
+    var dealsPickedStore by rememberSaveable { mutableStateOf<String?>(null) }
     val openFlyer = openFlyerId?.let { id -> deals.flyers.find { it.id == id && it.viewable } }
     var openListId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
@@ -94,15 +97,28 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
         }
 
         showDeals -> {
-            BackHandler { showDeals = false }
+            BackHandler {
+                showDeals = false
+                // Leaving the deals page starts it fresh next time.
+                dealsQuery = ""
+                dealsPickedStore = null
+            }
             DealsScreen(
                 store = store,
                 data = data,
                 deals = deals.deals,
                 preferredListId = openListId,
-                onBack = { showDeals = false },
+                onBack = {
+                    showDeals = false
+                    dealsQuery = ""
+                    dealsPickedStore = null
+                },
                 flyers = deals.flyers,
                 onOpenFlyer = { openFlyerId = it },
+                query = dealsQuery,
+                onQueryChange = { dealsQuery = it },
+                onlyStore = dealsPickedStore,
+                onStoreChange = { dealsPickedStore = it },
             )
         }
 

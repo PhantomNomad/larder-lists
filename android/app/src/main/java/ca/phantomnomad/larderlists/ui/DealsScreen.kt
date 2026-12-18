@@ -70,10 +70,12 @@ fun DealsScreen(
     onBack: () -> Unit,
     flyers: List<Flyer> = emptyList(),
     onOpenFlyer: (String) -> Unit = {},
+    // Kept by the caller, so the search and the picked store are still there after viewing a flier.
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+    onlyStore: String? = null,
+    onStoreChange: (String?) -> Unit = {},
 ) {
-    var query by remember { mutableStateOf("") }
-    // Show one store's deals, or every store's (null).
-    var onlyStore by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
     var adding by remember { mutableStateOf<Deal?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -123,7 +125,7 @@ fun DealsScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQueryChange,
                 label = { Text("Search deals") },
                 placeholder = { Text("Bacon, coffee, cheese…") },
                 singleLine = true,
@@ -136,12 +138,12 @@ fun DealsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "all") {
-                        FilterChip(selected = onlyStore == null, onClick = { onlyStore = null }, label = { Text("All stores") })
+                        FilterChip(selected = onlyStore == null, onClick = { onStoreChange(null) }, label = { Text("All stores") })
                     }
                     items(merchants, key = { it }) { m ->
                         FilterChip(
                             selected = onlyStore == m,
-                            onClick = { onlyStore = if (onlyStore == m) null else m },
+                            onClick = { onStoreChange(if (onlyStore == m) null else m) },
                             label = { Text(m) },
                         )
                     }
