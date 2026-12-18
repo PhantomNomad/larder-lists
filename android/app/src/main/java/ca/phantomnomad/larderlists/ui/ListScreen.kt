@@ -378,6 +378,7 @@ fun ListScreen(
                 store.saveItem(
                     list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames,
                     priceCents = d.priceCents,
+                    store = d.store,
                 )
                 editing = null
             },
@@ -404,6 +405,7 @@ fun ListScreen(
                 store.saveItem(
                     list.id, null, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames,
                     priceCents = d.priceCents,
+                    store = d.store,
                 )
                 adding = null
             },
@@ -539,6 +541,15 @@ private fun ItemRow(
                         details,
                         style = MaterialTheme.typography.bodySmall,
                         color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.store.isNotBlank()) {
+                    Text(
+                        "🏪 ${item.store}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

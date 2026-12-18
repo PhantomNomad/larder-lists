@@ -116,6 +116,8 @@ class LarderStore private constructor(private val file: File) {
         keepChildIds: Set<String>,
         newChildNames: List<String>,
         priceCents: Long? = null,
+        /** The store to buy it at; null leaves an existing item's store as it is. */
+        store: String? = null,
     ) = mutate { d ->
         val existing = existingId?.let { id -> d.items.find { it.id == id } }
         val isSubItem = existing?.parentId != null
@@ -127,6 +129,7 @@ class LarderStore private constructor(private val file: File) {
                 categoryId = if (isSubItem) e.categoryId else categoryId,
                 icon = if (isSubItem) e.icon else icon,
                 priceCents = priceCents,
+                store = if (isSubItem) e.store else (store?.trim() ?: e.store),
             )
         } ?: Item(
             id = Ids.newId(),
@@ -138,6 +141,7 @@ class LarderStore private constructor(private val file: File) {
             note = note,
             icon = icon,
             priceCents = priceCents,
+            store = store?.trim().orEmpty(),
             sortOrder = (d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L) + 1,
         )
 
@@ -696,6 +700,7 @@ class LarderStore private constructor(private val file: File) {
                         put("categoryId", i.categoryId ?: JSONObject.NULL)
                         put("quantity", i.quantity)
                         put("note", i.note)
+                        put("store", i.store)
                         put("done", i.done)
                         put("sortOrder", i.sortOrder)
                         put("icon", i.icon)
@@ -788,6 +793,7 @@ class LarderStore private constructor(private val file: File) {
                     categoryId = i.nullableString("categoryId"),
                     quantity = i.optString("quantity", ""),
                     note = i.optString("note", ""),
+                    store = i.optString("store", ""),
                     done = i.optBoolean("done", false),
                     sortOrder = i.optLong("sortOrder", 0L),
                     icon = i.optString("icon", ""),
