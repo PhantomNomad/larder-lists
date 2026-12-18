@@ -4,9 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +25,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -54,6 +59,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.AppSettings
+import ca.phantomnomad.larderlists.data.Category
 import ca.phantomnomad.larderlists.data.Item
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.LarderStore
@@ -62,7 +69,6 @@ import ca.phantomnomad.larderlists.data.categoriesFor
 import ca.phantomnomad.larderlists.data.formatPrice
 import ca.phantomnomad.larderlists.data.parsePrice
 import ca.phantomnomad.larderlists.domain.Emoji
-import ca.phantomnomad.larderlists.domain.Inventory
 import ca.phantomnomad.larderlists.domain.ScanMatching
 import ca.phantomnomad.larderlists.domain.nameKey
 import ca.phantomnomad.larderlists.sync.OpenFoodFacts
@@ -77,14 +83,23 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
-/** One line in the "scanned so far" list, with ways to correct it. */
-private data class ScanEvent(
+/**
+ * One scanned product waiting for the Add button: what it is, and what Add will do with it
+ * (tick [matchId] on the list, or add it as a new item).
+ */
+private data class Pending(
     val id: Long,
-    val emoji: String,
-    val title: String,
-    val detail: String,
-    val undo: (() -> Unit)?,
-    val addSeparately: (() -> Unit)?,
+    val code: String,
+    val name: String,
+    val icon: String,
+    val aisleId: String?,
+    val priceCents: Long?,
+    /** How many times it was scanned. */
+    val count: Int = 1,
+    /** The item on the list this product looks like, if any. */
+    val matchId: String? = null,
+    /** Add it as a new item even though it looks like [matchId]. */
+    val separate: Boolean = false,
 )
 
 /** A question the scan flow is waiting on: a name for an unknown barcode, or a price. */
@@ -94,8 +109,10 @@ private sealed interface Ask {
 }
 
 /**
- * Scan mode: the camera stays open, and each barcode either ticks off the matching item on the list
- * or adds the product as a new, already-bought item. With Track prices on, each scan asks the price.
+ * Scan mode: the camera stays open and each barcode is looked up and added to a "Scanned" list on
+ * this screen. Nothing changes on the shopping list until you press Add: then each product either
+ * ticks off the matching item or is added as a new, already-bought item (in an inventory, it's
+ * added, or one more of it). With Track prices on, each scan asks the price.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,24 +132,43 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
         context.findActivity()?.let { activity -> BeepManager(activity).apply { isBeepEnabled = true; isVibrateEnabled = false } }
     }
 
-    val events = remember { mutableStateListOf<ScanEvent>() }
+    val pending = remember { mutableStateListOf<Pending>() }
     var ask by remember { mutableStateOf<Ask?>(null) }
+    var editing by remember { mutableStateOf<Pending?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val aisles = data.categoriesFor(list).sortedBy { it.sortOrder }
     var status by remember { mutableStateOf("Point the camera at a barcode.") }
     // While one scan is being handled (looking it up, asking a price), others are ignored.
     var busy by remember { mutableStateOf(false) }
     val recent = remember { mutableMapOf<String, Long>() }
-    var nextEventId by remember { mutableStateOf(0L) }
+    var nextId by remember { mutableStateOf(0L) }
 
     // Always read the latest data inside the scan flow, not the copy from when it started.
     val latest = remember { mutableStateOf(data) }
     latest.value = data
 
-    fun addEvent(emoji: String, title: String, detail: String, undo: (() -> Unit)?, separately: (() -> Unit)?) {
-        nextEventId += 1
-        events.add(0, ScanEvent(nextEventId, emoji, title, detail, undo, separately))
+    /** Leaving with scans not yet added asks first. */
+    fun leave() {
+        if (pending.isEmpty()) onBack() else confirmLeave = true
+    }
+    BackHandler { leave() }
+
+    /** The list item a product name looks like, if any (never one that's already been claimed). */
+    fun matchFor(name: String, exceptId: Long? = null): String? {
+        val claimed = pending.filter { it.id != exceptId && !it.separate }.mapNotNull { it.matchId }.toSet()
+        val items = latest.value.items.filter { it.id !in claimed }
+        return ScanMatching.findOnList(items, list.id, listOf(name))?.id
     }
 
     fun handle(code: String) {
+        // Scanned again: one more of it.
+        val again = pending.indexOfFirst { it.code == code }
+        if (again >= 0) {
+            val p = pending[again]
+            pending[again] = p.copy(count = p.count + 1)
+            status = "${p.name} ×${p.count + 1}. Scan the next one, or tap Add."
+            return
+        }
         busy = true
         scope.launch {
             try {
@@ -143,47 +179,28 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
 
                 // 1. What is it? Our own memory first, then Open Food Facts, then ask.
                 status = "Looking up $code…"
-                val found = if (known == null) OpenFoodFacts.lookup(code) else null
-                var names = listOfNotNull(known?.name, found?.name).distinct()
-                if (names.isEmpty()) {
+                val found = if (known == null) OpenFoodFacts.lookup(code, AppSettings.get(context).productLanguage.value) else null
+                val looked = (known?.name ?: found?.name)?.trim().orEmpty()
+                val name: String = if (looked.isNotEmpty()) looked else {
                     val answer = CompletableDeferred<String?>()
                     ask = Ask.Name(code, answer)
-                    val typed = answer.await()?.trim()
+                    val typed = answer.await()?.trim().orEmpty()
                     ask = null
-                    if (typed.isNullOrEmpty()) {
+                    if (typed.isEmpty()) {
                         status = "Skipped. Point the camera at the next barcode."
                         return@launch
                     }
-                    names = listOf(typed)
+                    typed
                 }
 
-                // Inventory: add it, or one more of it if it's already there. No prices.
-                if (list.isInventory) {
-                    val name = names.first()
-                    val icon = d.iconMemory[nameKey(name)] ?: known?.icon?.takeIf { it.isNotBlank() } ?: Emoji.suggest(name).orEmpty()
-                    val byName = aisles.associateBy { nameKey(it.name) }
-                    val aisle = d.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
-                        ?: Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
-                    val (id, before) = store.stockAdd(list.id, name, code, icon, aisle)
-                    val now = store.data.value.items.find { it.id == id }?.let { Inventory.count(it) } ?: 1
-                    addEvent(
-                        emoji = icon.ifBlank { "📦" },
-                        title = if (before == null) "Added $name" else "One more $name",
-                        detail = "$now in ${list.name}",
-                        undo = { if (before == null) store.deleteItem(id) else store.putBack(listOf(before)) },
-                        separately = null,
-                    )
-                    status = "Done. Point the camera at the next barcode."
-                    return@launch
-                }
-
-                // 2. Is it on the list?
-                val match = ScanMatching.findOnList(d.items, list.id, names)
-                val shownName = match?.name ?: names.first()
+                // 2. Does it look like something on the list? (Not for inventories: they just count.)
+                val matchId = if (list.isInventory) null else matchFor(name)
+                val match = matchId?.let { id -> d.items.find { it.id == id } }
 
                 // 3. Price, if this list tracks prices.
                 var price: Long? = null
-                if (list.trackPrices) {
+                if (list.trackPrices && !list.isInventory) {
+                    val shownName = match?.name ?: name
                     val last = known?.lastPriceCents
                         ?: inScope.find { it.nameKey == nameKey(shownName) }?.lastPriceCents
                     val answer = CompletableDeferred<Long?>()
@@ -191,43 +208,46 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                     price = answer.await()
                     ask = null
                 }
-                val priceText = price?.let { " · ${formatPrice(it)}" }.orEmpty()
 
-                // 4. Tick it off, or add it already bought.
-                val newName = names.last()
-                val newIcon = d.iconMemory[nameKey(newName)] ?: Emoji.suggest(newName).orEmpty()
+                // Emoji and aisle: what your household chose before (for this name, then this
+                // barcode), then what the name suggests, then Open Food Facts' categories.
                 val byName = aisles.associateBy { nameKey(it.name) }
-                val newAisle = d.itemMemory[nameKey(newName)]?.takeIf { id -> aisles.any { it.id == id } }
-                    ?: Emoji.suggestAisleNames(newName).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
-
-                if (match != null) {
-                    val before: List<Item> = store.scanTick(list.id, match.id, code, price)
-                    addEvent(
-                        emoji = Emoji.forItem(match, aisles.find { it.id == match.categoryId }),
-                        title = "Ticked ${match.name}",
-                        detail = (if (found != null && found.name != match.name) found.name else "On your list") + priceText,
-                        undo = { store.replaceItems(before) },
-                        separately = {
-                            store.replaceItems(before)
-                            store.scanAdd(list.id, newName, code, newIcon, newAisle, price)
-                        },
-                    )
-                } else {
-                    val id = store.scanAdd(list.id, newName, code, newIcon, newAisle, price)
-                    addEvent(
-                        emoji = newIcon.ifBlank { "🛒" },
-                        title = "Added $newName",
-                        detail = "Wasn't on the list" + priceText,
-                        undo = { store.deleteItem(id) },
-                        separately = null,
-                    )
-                }
-                status = "Done. Point the camera at the next barcode."
+                fun firstAisle(names: List<String>) = names.firstNotNullOfOrNull { byName[nameKey(it)] }?.id
+                val fromCategories = found?.let { Emoji.suggestFromCategories(it.categories) }
+                val icon = d.iconMemory[nameKey(name)]
+                    ?: known?.icon?.takeIf { it.isNotBlank() }
+                    ?: Emoji.suggest(name)
+                    ?: fromCategories?.emoji
+                    ?: ""
+                val aisle = d.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
+                    ?: known?.categoryId?.takeIf { id -> aisles.any { it.id == id } }
+                    ?: firstAisle(Emoji.suggestAisleNames(name))
+                    ?: fromCategories?.let { firstAisle(it.aisles) }
+                nextId += 1
+                pending.add(0, Pending(nextId, code, name, icon, aisle, price, matchId = matchId))
+                status = "Scanned $name. Scan the next one, or tap Add."
             } finally {
                 ask = null
                 busy = false
             }
         }
+    }
+
+    /** Puts every scanned product on the list (or in the inventory), then goes back to it. */
+    fun addAll() {
+        for (p in pending.reversed()) {
+            when {
+                list.isInventory -> repeat(p.count) { store.stockAdd(list.id, p.name, p.code, p.icon, p.aisleId) }
+                p.matchId != null && !p.separate && store.data.value.items.any { it.id == p.matchId } ->
+                    store.scanTick(list.id, p.matchId, p.code, p.priceCents)
+                else -> store.scanAdd(
+                    list.id, p.name, p.code, p.icon, p.aisleId, p.priceCents,
+                    quantity = if (p.count > 1) p.count.toString() else "",
+                )
+            }
+        }
+        pending.clear()
+        onBack()
     }
 
     Scaffold(
@@ -236,7 +256,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                 title = { Text(if (list.isInventory) "Scan into ${list.name}" else "Scan · ${list.name}") },
                 colors = larderBarColors(),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { leave() }) {
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
                     }
                 },
@@ -247,7 +267,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
+                    .height(240.dp)
                     .background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
@@ -256,7 +276,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                         val now = System.currentTimeMillis()
                         // The camera sees the same barcode many times a second: handle each once,
                         // and ignore a repeat of the same code within a few seconds.
-                        if (!busy && now - (recent[code] ?: 0L) > 4000L) {
+                        if (!busy && ask == null && editing == null && now - (recent[code] ?: 0L) > 4000L) {
                             recent[code] = now
                             beeper?.playBeepSoundAndVibrate()
                             handle(code)
@@ -277,18 +297,91 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             )
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp)) {
-                items(events, key = { it.id }) { event -> EventRow(event, onRemoved = { events.remove(event) }) }
+                items(pending, key = { it.id }) { p ->
+                    val match = p.matchId?.let { id -> data.items.find { it.id == id } }
+                    PendingRow(
+                        p = p,
+                        match = match,
+                        aisle = aisles.find { it.id == p.aisleId },
+                        inventory = list.isInventory,
+                        inventoryName = list.name,
+                        onEdit = { editing = p },
+                        onToggleSeparate = {
+                            val i = pending.indexOfFirst { it.id == p.id }
+                            if (i >= 0) pending[i] = p.copy(separate = !p.separate)
+                        },
+                        onRemove = { pending.removeAll { it.id == p.id } },
+                    )
+                }
             }
-            if (list.trackPrices && !list.isInventory) {
-                val spent = data.items.filter { it.listId == list.id && it.done }.sumOf { it.priceCents ?: 0L }
-                val left = data.items.count { it.listId == list.id && it.parentId == null && !it.done }
+            val scannedTotal = pending.sumOf { (it.priceCents ?: 0L) * it.count }
+            if (list.trackPrices && !list.isInventory && scannedTotal > 0) {
                 Text(
-                    "In the cart: ${formatPrice(spent)} · $left still to buy",
+                    "Scanned: ${formatPrice(scannedTotal)}",
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            Button(
+                onClick = { addAll() },
+                enabled = pending.isNotEmpty() && !busy,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                val n = pending.size
+                Text(
+                    when {
+                        n == 0 -> "Scan products to add them"
+                        list.isInventory -> "Add $n ${if (n == 1) "product" else "products"} to ${list.name}"
+                        else -> "Add $n ${if (n == 1) "item" else "items"} to ${list.name}"
+                    }
                 )
             }
         }
+    }
+
+    editing?.let { p ->
+        EditPendingDialog(
+            p = p,
+            aisles = aisles,
+            showPrice = list.trackPrices && !list.isInventory,
+            onDismiss = { editing = null },
+            onSave = { name, price, aisleId ->
+                editing = null
+                val i = pending.indexOfFirst { it.id == p.id }
+                if (i >= 0) {
+                    val renamed = name != p.name
+                    pending[i] = p.copy(
+                        name = name,
+                        priceCents = price,
+                        aisleId = aisleId,
+                        // A new name may look like a different list item, or none.
+                        matchId = if (renamed && !list.isInventory) matchFor(name, exceptId = p.id) else p.matchId,
+                        separate = if (renamed) false else p.separate,
+                    )
+                }
+            },
+        )
+    }
+
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Leave without adding?") },
+            text = {
+                Text(
+                    "${pending.size} scanned ${if (pending.size == 1) "product hasn't" else "products haven't"} been added yet. " +
+                        "Leaving throws ${if (pending.size == 1) "it" else "them"} away."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLeave = false
+                    pending.clear()
+                    onBack()
+                }) { Text("Throw away", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep scanning") } },
+        )
     }
 
     when (val current = ask) {
@@ -360,28 +453,127 @@ private fun Context.findLifecycleOwner(): LifecycleOwner? {
     return null
 }
 
+/** One scanned product, with what Add will do with it. Tap it to fix its name or price. */
 @Composable
-private fun EventRow(event: ScanEvent, onRemoved: () -> Unit) {
+private fun PendingRow(
+    p: Pending,
+    match: Item?,
+    aisle: Category?,
+    inventory: Boolean,
+    inventoryName: String,
+    onEdit: () -> Unit,
+    onToggleSeparate: () -> Unit,
+    onRemove: () -> Unit,
+) {
     Row(
         Modifier
             .cardPiece(CardPiece.SINGLE, MaterialTheme.colorScheme.surfaceContainerLowest)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .clickable(onClick = onEdit)
+            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        EmojiBadge(event.emoji)
+        EmojiBadge(p.icon.ifBlank { if (inventory) "📦" else "🛒" })
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(event.title, style = MaterialTheme.typography.bodyLarge)
-            Text(event.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(p.name + if (p.count > 1) "  ×${p.count}" else "", style = MaterialTheme.typography.bodyLarge)
+            val adding = inventory || match == null || p.separate
+            val where = if (adding) " · ${aisle?.let { "${Emoji.forAisle(it)} ${it.name}" } ?: "no aisle"}" else ""
+            val what = when {
+                inventory -> "＋ Will add to $inventoryName"
+                match != null && !p.separate -> "✓ Will tick “${match.name}”"
+                else -> "＋ Will add, already bought"
+            } + where
+            Text(
+                what + (p.priceCents?.let { " · ${formatPrice(it)}" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (match != null && !inventory) {
+                Text(
+                    if (p.separate) "Tick “${match.name}” instead" else "Add separately",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable(onClick = onToggleSeparate)
+                        .padding(top = 4.dp, bottom = 2.dp),
+                )
+            }
         }
-        event.addSeparately?.let { action ->
-            TextButton(onClick = { action(); onRemoved() }) { Text("Add separately") }
-        }
-        event.undo?.let { action ->
-            TextButton(onClick = { action(); onRemoved() }) { Text("Undo") }
-        }
+        TextButton(onClick = onRemove) { Text("✕", style = MaterialTheme.typography.titleMedium) }
     }
+}
+
+/** Fix a scanned product's name (and price) before it's added. */
+@Composable
+private fun EditPendingDialog(
+    p: Pending,
+    aisles: List<Category>,
+    showPrice: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, Long?, String?) -> Unit,
+) {
+    var name by remember(p.id) { mutableStateOf(p.name) }
+    var aisleId by remember(p.id) { mutableStateOf(p.aisleId) }
+    var aisleMenuOpen by remember(p.id) { mutableStateOf(false) }
+    var priceText by remember(p.id) { mutableStateOf(p.priceCents?.let { formatPrice(it).removePrefix("$") }.orEmpty()) }
+    var priceError by remember(p.id) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Scanned product") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (showPrice) {
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it; priceError = false },
+                        label = { Text("Price") },
+                        prefix = { Text("$") },
+                        isError = priceError,
+                        supportingText = if (priceError) ({ Text("Enter a price like 6.49") }) else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Box {
+                    val aisle = aisles.find { it.id == aisleId }
+                    OutlinedButton(onClick = { aisleMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Aisle: " + (aisle?.let { "${Emoji.forAisle(it)}  ${it.name}" } ?: "None"))
+                    }
+                    DropdownMenu(expanded = aisleMenuOpen, onDismissRequest = { aisleMenuOpen = false }) {
+                        DropdownMenuItem(text = { Text("None") }, onClick = { aisleId = null; aisleMenuOpen = false })
+                        for (a in aisles) {
+                            DropdownMenuItem(
+                                text = { Text("${Emoji.forAisle(a)}  ${a.name}") },
+                                onClick = { aisleId = a.id; aisleMenuOpen = false },
+                            )
+                        }
+                    }
+                }
+                Text("Barcode ${p.code}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = {
+                    val cents = if (showPrice && priceText.isNotBlank()) parsePrice(priceText) else null
+                    if (showPrice && priceText.isNotBlank() && cents == null) priceError = true
+                    else onSave(name.trim(), if (showPrice) cents else p.priceCents, aisleId)
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

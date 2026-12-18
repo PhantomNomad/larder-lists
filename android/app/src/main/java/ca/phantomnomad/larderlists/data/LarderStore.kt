@@ -270,7 +270,15 @@ class LarderStore private constructor(private val file: File) {
     }
 
     /** A scanned product isn't on the list: add it, already bought. Returns the new item's id. */
-    fun scanAdd(listId: String, name: String, code: String, icon: String, categoryId: String?, priceCents: Long?): String {
+    fun scanAdd(
+        listId: String,
+        name: String,
+        code: String,
+        icon: String,
+        categoryId: String?,
+        priceCents: Long?,
+        quantity: String = "",
+    ): String {
         val id = Ids.newId()
         mutate { d ->
             val householdId = d.lists.find { it.id == listId }?.householdId
@@ -280,6 +288,7 @@ class LarderStore private constructor(private val file: File) {
                 listId = listId,
                 parentId = null,
                 name = name.trim(),
+                quantity = quantity,
                 categoryId = categoryId,
                 done = true,
                 sortOrder = order,
@@ -324,6 +333,21 @@ class LarderStore private constructor(private val file: File) {
         )
         if (updated == existing) return d.products
         return d.products.filterNot { it.id == updated.id } + updated
+    }
+
+    // ---- Remembered products -------------------------------------------------
+
+    /**
+     * Forgets everything remembered about a product name: this phone's aisle and emoji for it, and
+     * the household's saved products of that name (with their barcodes and last prices). The next
+     * scan or add treats it as new. Items already on lists aren't touched.
+     */
+    fun forgetRemembered(key: String) = mutate { d ->
+        d.copy(
+            itemMemory = d.itemMemory - key,
+            iconMemory = d.iconMemory - key,
+            products = d.products.filterNot { it.nameKey == key },
+        )
     }
 
     // ---- Inventories ---------------------------------------------------------

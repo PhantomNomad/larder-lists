@@ -24,6 +24,7 @@ import ca.phantomnomad.larderlists.ui.ListsScreen
 import ca.phantomnomad.larderlists.ui.ScanScreen
 import ca.phantomnomad.larderlists.ui.DealsScreen
 import ca.phantomnomad.larderlists.ui.FlyerScreen
+import ca.phantomnomad.larderlists.ui.RememberedScreen
 import ca.phantomnomad.larderlists.data.DealsStore
 import ca.phantomnomad.larderlists.ui.theme.LarderListsTheme
 
@@ -70,6 +71,7 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
     val openFlyer = openFlyerId?.let { id -> deals.flyers.find { it.id == id && it.viewable } }
     var openListId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
+    var showRemembered by rememberSaveable { mutableStateOf(false) }
     var openHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAisles by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
@@ -122,6 +124,11 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
             )
         }
 
+        showRemembered -> {
+            BackHandler { showRemembered = false }
+            RememberedScreen(store = store, data = data, onBack = { showRemembered = false })
+        }
+
         showAccount -> {
             BackHandler { showAccount = false }
             AccountScreen(
@@ -129,6 +136,7 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
                 data = data,
                 onBack = { showAccount = false },
                 onOpenHousehold = { openHouseholdId = it },
+                onOpenRemembered = { showRemembered = true },
             )
         }
 
@@ -161,6 +169,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
                 onScan = { showScan = true },
                 deals = deals.deals,
                 onDeals = { showDeals = true },
+                notice = notice,
+                onNoticeShown = { engine.clearNotice() },
             )
         }
 

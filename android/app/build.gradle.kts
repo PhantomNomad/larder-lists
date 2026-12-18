@@ -22,8 +22,8 @@ android {
         applicationId = "ca.phantomnomad.larderlists"
         minSdk = 24
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.5.7"
+        versionCode = 19
+        versionName = "0.5.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -1,5 +1,6 @@
 package ca.phantomnomad.larderlists.sync
 
+import android.util.Log
 import android.content.Context
 import ca.phantomnomad.larderlists.data.Collections
 import ca.phantomnomad.larderlists.data.Deal
@@ -253,21 +254,38 @@ class SyncEngine private constructor(
                     // The server refused this change (e.g. no longer allowed). Drop it rather than
                     // blocking every later change; the next pull restores the server's version.
                     else -> {
+                        val what = describeOp(op)
                         store.completeOp(op)
-                        _notice.value = refusedMessage(op)
+                        _notice.value = refusedMessage(op, what) + " (The server said: ${e.serverMessage.trimEnd('.')}.)"
+                        Log.w("LarderSync", "Server refused ${op.kind} ${op.collection}/${op.id} ($what): ${e.status} ${e.body}")
                     }
                 }
             }
         }
     }
 
-    private fun refusedMessage(op: PendingOp): String = when {
-        op.collection == Collections.LISTS && op.kind == OpKind.DELETE ->
-            "The server didn't let you delete that list, so it's back. Only its owner or someone in its household can delete it."
-        op.collection == Collections.LISTS -> "The server didn't accept a change to a list, so it's been undone."
-        op.collection == Collections.CATEGORIES -> "The server didn't accept a change to an aisle, so it's been undone."
-        op.collection == Collections.PRODUCTS -> "The server didn't accept a saved product or price, so it's been undone."
-        else -> "The server didn't accept a change to an item, so it's been undone."
+    /** The name of what an op is about ("Mexicana Mild Cheese"), while it's still on this phone. */
+    private fun describeOp(op: PendingOp): String {
+        val d = store.data.value
+        return when (op.collection) {
+            Collections.ITEMS -> d.items.find { it.id == op.id }?.name
+            Collections.LISTS -> d.lists.find { it.id == op.id }?.name
+            Collections.CATEGORIES -> d.categories.find { it.id == op.id }?.name
+            Collections.PRODUCTS -> d.products.find { it.id == op.id }?.name
+            else -> null
+        }.orEmpty()
+    }
+
+    private fun refusedMessage(op: PendingOp, what: String): String {
+        val named = if (what.isBlank()) "" else " “$what”"
+        return when {
+            op.collection == Collections.LISTS && op.kind == OpKind.DELETE ->
+                "The server didn't let you delete the list$named, so it's back. Only its owner or someone in its household can delete it."
+            op.collection == Collections.LISTS -> "The server didn't accept a change to the list$named, so it's been undone."
+            op.collection == Collections.CATEGORIES -> "The server didn't accept a change to the aisle$named, so it's been undone."
+            op.collection == Collections.PRODUCTS -> "The server didn't accept the saved product$named, so it's been undone."
+            else -> "The server didn't accept the item$named, so it's been undone."
+        }
     }
 
     private fun send(pb: PocketBase, op: PendingOp, userId: String) {
