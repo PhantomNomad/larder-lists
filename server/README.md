@@ -124,9 +124,10 @@ Add to `server/.env`:
 
 ```
 LARDER_FLYERS_POSTAL_CODE=T9W1A1
-# Optional: only these stores (comma-separated, part of the name is enough). Leave it out to get
-# every grocery flier for the postal code.
-LARDER_FLYERS_STORES=Walmart,Co-op
+# Optional: which stores. Leave it out for every grocery flier for the postal code, list some
+# (comma-separated, part of the name is enough), or use "all" for every flier, pet stores and
+# hardware included. Sale tags on list items only ever use grocery fliers.
+LARDER_FLYERS_STORES=all
 ```
 
 Then restart the container and fetch once by hand to see what came in:

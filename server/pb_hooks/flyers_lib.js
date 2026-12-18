@@ -13,7 +13,9 @@ function settings() {
   const postal = ($os.getenv("LARDER_FLYERS_POSTAL_CODE") || "").replace(/\s+/g, "").toUpperCase();
   const stores = ($os.getenv("LARDER_FLYERS_STORES") || "")
     .split(",").map((s) => s.trim().toLowerCase()).filter((s) => s);
-  return { postal, stores, on: postal.length > 0 };
+  // "all" (or "*") fetches every flier for the postal code, not only grocery ones.
+  const all = stores.some((s) => s === "all" || s === "*");
+  return { postal, stores: all ? [] : stores, all, on: postal.length > 0 };
 }
 
 // A random session id, the way Flipp's website makes one.
@@ -59,18 +61,27 @@ function refresh(app) {
   const skipped = {};
   for (const f of flyers) {
     const merchant = str(f.merchant) || str(f.name);
-    const wanted = cfg.stores.length
-      ? cfg.stores.some((s) => merchant.toLowerCase().indexOf(s) >= 0)
-      : isGrocery(f);
+    const wanted = cfg.all
+      ? true
+      : cfg.stores.length
+        ? cfg.stores.some((s) => merchant.toLowerCase().indexOf(s) >= 0)
+        : isGrocery(f);
     if (wanted) chosen.push(f);
     else skipped[merchant] = true;
   }
 
   const rows = [];
   const perStore = {};
+  const failed = [];
   for (const f of chosen) {
     const merchant = str(f.merchant) || str(f.name);
-    const reply = getJson(BASE + "/flyers/" + f.id + "/flyer_items?locale=en&sid=" + session);
+    let reply;
+    try {
+      reply = getJson(BASE + "/flyers/" + f.id + "/flyer_items?locale=en&sid=" + session);
+    } catch (err) {
+      failed.push(merchant + ": " + String(err));
+      continue;
+    }
     const items = Array.isArray(reply) ? reply : (Array.isArray(reply.items) ? reply.items : []);
     for (const it of items) {
       const name = str(it.name);
@@ -81,7 +92,9 @@ function refresh(app) {
       const number = parseFloat(price.replace(/[^0-9.]/g, ""));
       // "2/" before the price means a multi-buy, so the number isn't the price of one.
       const cents = price && !pre && !isNaN(number) ? Math.round(number * 100) : null;
-      const text = (pre + (price ? "$" + price.replace(/^\$/, "") : "") + (post ? " " + post : "")).trim();
+      // Flipp sometimes sends "7.0"; show money as "$7.00".
+      const shown = !isNaN(number) && /^\$?[0-9.]+$/.test(price) ? "$" + number.toFixed(2) : price;
+      const text = (pre + shown + (post ? " " + post : "")).trim();
       rows.push({
         merchant: merchant,
         flyer_id: str(f.id),
@@ -91,11 +104,17 @@ function refresh(app) {
         price_text: text.slice(0, 100),
         unit: post.slice(0, 40),
         sale_story: str(it.sale_story).slice(0, 300),
+        grocery: isGrocery(f),
         valid_from: pbDate(it.valid_from || f.valid_from),
         valid_to: pbDate(it.valid_to || f.valid_to),
       });
       perStore[merchant] = (perStore[merchant] || 0) + 1;
     }
+  }
+
+  // If every flier failed, keep last time's deals rather than wiping them.
+  if (chosen.length && !rows.length) {
+    throw new Error("No flier could be read. " + failed.join("; "));
   }
 
   // Replace everything in one go, so the app never sees a half-updated set.
@@ -116,7 +135,8 @@ function refresh(app) {
     postalCode: cfg.postal,
     deals: rows.length,
     stores: perStore,
-    otherStores: Object.keys(skipped).sort(),
+    otherStores: Object.keys(skipped).filter((m) => !perStore[m]).sort(),
+    failed: failed,
   };
 }
 

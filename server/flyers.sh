@@ -32,7 +32,8 @@ fi
 echo "$reply" | jq -r '"Postal code \(.postalCode): \(.deals) deals",
     (.stores | to_entries[] | "  \(.key): \(.value)"),
     "Other stores with fliers here (not fetched):",
-    (if (.otherStores | length) == 0 then "  none" else (.otherStores[] | "  \(.)") end)'
+    (if (.otherStores | length) == 0 then "  none" else (.otherStores[] | "  \(.)") end),
+    (if ((.failed // []) | length) > 0 then "Couldn'"'"'t read:", (.failed[] | "  \(.)") else empty end)'
 
 if [[ $# -ge 1 ]]; then
     echo

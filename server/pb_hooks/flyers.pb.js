@@ -50,6 +50,8 @@ routerAdd("GET", "/api/larder/deals", (e) => {
     saleStory: r.getString("sale_story"),
     validFrom: r.getString("valid_from"),
     validTo: r.getString("valid_to"),
+    flyerId: r.getString("flyer_id"),
+    grocery: r.getBool("grocery"),
   }));
   return e.json(200, { on: true, updated: updated, deals: deals });
 }, $apis.requireAuth("users"));
