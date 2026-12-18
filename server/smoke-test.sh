@@ -180,6 +180,18 @@ api PATCH "/api/collections/lists/records/$ALICE_LIST2" "$ALICE" "$(jq -n --arg 
 check "Alice can move her list into her household" 200 "$STATUS"
 check "and Bob can see it now" 2 "$(count "$BOB" lists)"
 
+echo "Deleting lists..."
+api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --arg h "$HOUSE" '{name:"Short-lived",type:"general",owner:$o,household:$h}')"
+DOOMED=$(echo "$BODY" | jq -r .id)
+api POST /api/collections/items/records "$ALICE" "$(jq -n --arg l "$DOOMED" '{list:$l,name:"Something"}')"
+api DELETE "/api/collections/lists/records/$LIST" "$CAROL"
+check "Carol (shared with, not in the household) can't delete the list" refused "$([[ $STATUS == 204 ]] && echo deleted || echo refused)"
+api DELETE "/api/collections/lists/records/$DOOMED" "$BOB"
+check "Bob (in the household, not the owner) can delete a household list" 204 "$STATUS"
+check "and its items go with it" 0 "$(count "$ALICE" items "list = '$DOOMED'")"
+api DELETE "/api/collections/lists/records/$CAROL_LIST" "$BOB"
+check "Bob can't delete Carol's personal list" refused "$([[ $STATUS == 204 ]] && echo deleted || echo refused)"
+
 echo "Leaving..."
 api GET "/api/collections/household_members/records?filter=$(jq -rn --arg f "user = '$BOB_ID'" '$f|@uri')" "$BOB"
 BOB_MEMBERSHIP=$(echo "$BODY" | jq -r '.items[0].id')
