@@ -61,6 +61,9 @@ object Emoji {
     private val phrases = listOf(
         "ice cream" to s("🍦", FROZEN), "sour cream" to s("🥛", DAIRY), "whipping cream" to s("🥛", DAIRY),
         "cream cheese" to s("🧀", DAIRY), "cottage cheese" to s("🧀", DAIRY),
+        // Candy bars named only by brand.
+        "coffee crisp" to s("🍫", CANDY), "kit kat" to s("🍫", CANDY), "oh henry" to s("🍫", CANDY),
+        "mr big" to s("🍫", CANDY), "jelly bean" to s("🍬", CANDY), "peanut butter cup" to s("🍫", CANDY),
         "peanut butter" to s("🥜", PANTRY), "maple syrup" to s("🍁", BREAKFAST), "pancake mix" to s("🥞", BREAKFAST), "olive oil" to s("🫒", PANTRY),
         "chocolate chip" to s("🍪", BAKING), "baking soda" to s("🧂", BAKING), "baking powder" to s("🧂", BAKING),
         "cake mix" to s("🍰", BAKING), "icing sugar" to s("🍬", BAKING), "brown sugar" to s("🍬", BAKING),
@@ -147,6 +150,15 @@ object Emoji {
         "cracker" to s("🍘", SNACKS), "cookie" to s("🍪", SNACKS), "chocolate" to s("🍫", CANDY),
         "candy" to s("🍬", CANDY), "gum" to s("🍬", CANDY), "mint" to s("🍬", CANDY),
         "gummy" to s("🍬", CANDY), "gummies" to s("🍬", CANDY), "licorice" to s("🍬", CANDY),
+        "toffee" to s("🍬", CANDY), "toffifee" to s("🍬", CANDY), "caramel" to s("🍬", CANDY),
+        "fudge" to s("🍬", CANDY), "truffle" to s("🍫", CANDY), "lollipop" to s("🍭", CANDY),
+        "marshmallow" to s("🍬", CANDY), "bonbon" to s("🍬", CANDY), "jujube" to s("🍬", CANDY),
+        "smarties" to s("🍬", CANDY), "skittles" to s("🍬", CANDY), "starburst" to s("🍬", CANDY),
+        "nerds" to s("🍬", CANDY), "werther" to s("🍬", CANDY), "kitkat" to s("🍫", CANDY),
+        "snickers" to s("🍫", CANDY), "twix" to s("🍫", CANDY), "aero" to s("🍫", CANDY),
+        "caramilk" to s("🍫", CANDY), "rolo" to s("🍫", CANDY), "hershey" to s("🍫", CANDY),
+        "reese" to s("🍫", CANDY), "lindt" to s("🍫", CANDY), "ferrero" to s("🍫", CANDY),
+        "kinder" to s("🍫", CANDY), "toblerone" to s("🍫", CANDY), "turtles" to s("🍫", CANDY),
         // Beverages
         "coffee" to s("☕", DRINKS), "tea" to s("🍵", DRINKS), "juice" to s("🧃", DRINKS),
         "water" to s("💧", DRINKS), "pop" to s("🥤", DRINKS), "soda" to s("🥤", DRINKS),
