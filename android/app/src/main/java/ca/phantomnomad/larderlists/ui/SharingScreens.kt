@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.ShoppingList
+import ca.phantomnomad.larderlists.data.prettyPostal
 import ca.phantomnomad.larderlists.sync.ApiException
 import ca.phantomnomad.larderlists.sync.PocketBase
 import ca.phantomnomad.larderlists.sync.SyncEngine
@@ -172,6 +173,8 @@ fun HouseholdScreen(engine: SyncEngine, data: LarderData, householdId: String, o
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var editingFlyers by remember { mutableStateOf(false) }
+    val flyerSettings by engine.flyers.collectAsState()
 
     Scaffold(
         topBar = {
@@ -239,6 +242,33 @@ fun HouseholdScreen(engine: SyncEngine, data: LarderData, householdId: String, o
                 }
             }
 
+            if (flyerSettings.on) {
+                SectionTitle("Store fliers")
+                val postal = household.postalCode.ifBlank { flyerSettings.defaultPostal }
+                val stores = household.flyerStores.ifBlank { flyerSettings.defaultStores }
+                Text(
+                    if (postal.isBlank()) "📍 No area chosen yet" else "📍 Near ${prettyPostal(postal)}" +
+                        if (household.postalCode.isBlank()) " (the server's area)" else "",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    "🏪 ${storesLabel(stores)}" + if (household.flyerStores.isBlank()) " (the server's choice)" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (isOwner) {
+                    OutlinedButton(onClick = { editingFlyers = true }, enabled = !busy, modifier = Modifier.padding(top = 4.dp)) {
+                        Text("Change area or stores")
+                    }
+                } else {
+                    Text(
+                        "The household's owner can change these.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
 
             Spacer(Modifier.padding(12.dp))
@@ -281,6 +311,19 @@ fun HouseholdScreen(engine: SyncEngine, data: LarderData, householdId: String, o
         )
     }
 
+    if (editingFlyers) {
+        FlyerAreaDialog(
+            postalCode = household.postalCode,
+            stores = household.flyerStores,
+            defaultPostal = flyerSettings.defaultPostal,
+            onDismiss = { editingFlyers = false },
+            onSave = { postal, chosen ->
+                editingFlyers = false
+                scope.runAction({ busy = it }, { error = it }) { engine.setHouseholdFlyers(householdId, postal, chosen) }
+            },
+        )
+    }
+
     if (confirmLeave && myMembership != null) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
@@ -315,6 +358,110 @@ fun HouseholdScreen(engine: SyncEngine, data: LarderData, householdId: String, o
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+}
+
+// ---- Store fliers -----------------------------------------------------------
+
+/** "Grocery stores", "All stores" or "Only Walmart, Co-op", for a choice of stores. */
+private fun storesLabel(stores: String): String {
+    val parts = stores.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    return when {
+        parts.any { it.equals("all", ignoreCase = true) || it == "*" } -> "All stores"
+        parts.none { !it.equals("grocery", ignoreCase = true) } -> "Grocery stores"
+        else -> "Only " + parts.filterNot { it.equals("grocery", ignoreCase = true) }.joinToString(", ")
+    }
+}
+
+private enum class StoreChoice { DEFAULT, GROCERY, ALL, ONLY }
+
+/** The household owner's choice of postal code and stores for its fliers. */
+@Composable
+private fun FlyerAreaDialog(
+    postalCode: String,
+    stores: String,
+    defaultPostal: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
+    var postal by remember { mutableStateOf(prettyPostal(postalCode)) }
+    val startChoice = when {
+        stores.isBlank() -> StoreChoice.DEFAULT
+        stores.trim().equals("grocery", ignoreCase = true) -> StoreChoice.GROCERY
+        stores.split(',').any { it.trim().equals("all", ignoreCase = true) } -> StoreChoice.ALL
+        else -> StoreChoice.ONLY
+    }
+    var choice by remember { mutableStateOf(startChoice) }
+    var names by remember { mutableStateOf(if (startChoice == StoreChoice.ONLY) stores else "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Store fliers") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(
+                    value = postal,
+                    onValueChange = { postal = it.uppercase() },
+                    label = { Text("Postal code") },
+                    placeholder = { Text(if (defaultPostal.isBlank()) "T9W 1B8" else prettyPostal(defaultPostal)) },
+                    supportingText = {
+                        Text(
+                            if (defaultPostal.isBlank()) "Fliers from stores near here."
+                            else "Leave it empty to use the server's area (${prettyPostal(defaultPostal)})."
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Which stores", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                val options = listOf(
+                    StoreChoice.DEFAULT to "The server's choice",
+                    StoreChoice.GROCERY to "Grocery stores",
+                    StoreChoice.ALL to "All stores (pet, hardware, drug stores…)",
+                    StoreChoice.ONLY to "Only these stores:",
+                )
+                for ((option, label) in options) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = choice == option, onClick = { choice = option }, role = Role.RadioButton)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == option, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label)
+                    }
+                }
+                if (choice == StoreChoice.ONLY) {
+                    OutlinedTextField(
+                        value = names,
+                        onValueChange = { names = it },
+                        placeholder = { Text("Walmart, Co-op, PetSmart") },
+                        supportingText = { Text("Separate with commas. Part of a name is enough.") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val chosen = when (choice) {
+                        StoreChoice.DEFAULT -> ""
+                        StoreChoice.GROCERY -> "grocery"
+                        StoreChoice.ALL -> "all"
+                        StoreChoice.ONLY -> names.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+                    }
+                    onSave(postal.replace(" ", ""), chosen)
+                },
+                enabled = choice != StoreChoice.ONLY || names.isNotBlank(),
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 // ---- Create household ------------------------------------------------------

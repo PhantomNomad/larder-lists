@@ -148,6 +148,8 @@ object Mapping {
         id = o.getString("id"),
         name = o.optString("name"),
         ownerId = o.optString("owner"),
+        postalCode = o.optString("postal_code"),
+        flyerStores = o.optString("flyer_stores"),
     )
 
     fun memberFrom(o: JSONObject) = Member(

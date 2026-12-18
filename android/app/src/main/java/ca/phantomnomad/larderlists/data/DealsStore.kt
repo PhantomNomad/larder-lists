@@ -59,6 +59,10 @@ data class Deals(
     val updated: String = "",
     val deals: List<Deal> = emptyList(),
     val flyers: List<Flyer> = emptyList(),
+    /** The household these are for (its postal code and stores); blank for the server's default. */
+    val householdId: String = "",
+    /** The postal code they're from. */
+    val area: String = "",
     /** Which version of the app saved these. Older saves lack newer fields, so they're fetched again. */
     val format: Int = FORMAT,
 ) {
@@ -96,6 +100,8 @@ class DealsStore private constructor(private val file: File) {
 
         private fun toJson(d: Deals) = JSONObject()
             .put("format", d.format)
+            .put("householdId", d.householdId)
+            .put("area", d.area)
             .put("on", d.on)
             .put("updated", d.updated)
             .put("deals", JSONArray().apply {
@@ -146,7 +152,10 @@ class DealsStore private constructor(private val file: File) {
             }
             val fa = o.optJSONArray("flyers") ?: JSONArray()
             val flyers = (0 until fa.length()).map { i -> flyerFrom(fa.getJSONObject(i)) }
-            return Deals(o.optBoolean("on", false), o.optString("updated"), list, flyers, format = o.optInt("format", 1))
+            return Deals(
+                o.optBoolean("on", false), o.optString("updated"), list, flyers,
+                householdId = o.optString("householdId"), area = o.optString("area"), format = o.optInt("format", 1),
+            )
         }
 
         /** A flier from the app's own file or from the server's reply (same field names). */
