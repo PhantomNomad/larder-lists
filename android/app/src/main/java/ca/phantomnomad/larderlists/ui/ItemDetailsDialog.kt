@@ -41,10 +41,13 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
 import ca.phantomnomad.larderlists.data.Category
 import ca.phantomnomad.larderlists.data.Item
+import ca.phantomnomad.larderlists.data.formatPrice
+import ca.phantomnomad.larderlists.data.parsePrice
 import kotlinx.coroutines.delay
 
 /** What the details box hands back on Save. */
@@ -54,6 +57,8 @@ data class ItemDetails(
     val note: String,
     val categoryId: String?,
     val icon: String,
+    /** Price paid, in cents (only asked for on lists that track prices). */
+    val priceCents: Long?,
     /** Existing sub-items to keep (any not listed were removed). */
     val keepChildIds: Set<String>,
     /** New sub-items to add, in order. */
@@ -74,6 +79,10 @@ fun ItemDetailsDialog(
     /** Emoji and aisle to suggest for a name while adding (from memory, then the built-in list). */
     suggestIcon: (String) -> String?,
     suggestAisle: (String) -> String?,
+    /** Show a price field. */
+    trackPrices: Boolean = false,
+    /** "Last time: $6.49", shown under the price field. */
+    lastPrice: (String) -> String? = { null },
     onDismiss: () -> Unit,
     onSave: (ItemDetails) -> Unit,
     onDelete: (() -> Unit)?,
@@ -83,6 +92,8 @@ fun ItemDetailsDialog(
     var name by remember(key) { mutableStateOf(initial?.name ?: initialName) }
     var quantity by remember(key) { mutableStateOf(initial?.quantity.orEmpty()) }
     var note by remember(key) { mutableStateOf(initial?.note.orEmpty()) }
+    var priceText by remember(key) { mutableStateOf(initial?.priceCents?.let { formatPrice(it).removePrefix("$") }.orEmpty()) }
+    var priceError by remember { mutableStateOf(false) }
     var categoryId by remember(key) { mutableStateOf(initial?.categoryId ?: initialCategoryId) }
     var icon by remember(key) { mutableStateOf(initial?.icon.orEmpty()) }
     // Once the user picks an icon or aisle themselves, stop suggesting while they type.
@@ -192,6 +203,21 @@ fun ItemDetailsDialog(
                     }
                 }
 
+                if (trackPrices) {
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it; priceError = false },
+                        label = { Text("Price paid") },
+                        prefix = { Text("$") },
+                        isError = priceError,
+                        supportingText = {
+                            Text(if (priceError) "Enter a price like 6.49" else lastPrice(name)?.let { "Last time: $it" } ?: "")
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
@@ -236,8 +262,11 @@ fun ItemDetailsDialog(
         },
         confirmButton = {
             TextButton(onClick = {
+                val cents = parsePrice(priceText)
                 if (name.isBlank()) {
                     nameError = true
+                } else if (trackPrices && priceText.isNotBlank() && cents == null) {
+                    priceError = true
                 } else {
                     // A sub-item typed but not yet added with Enter still counts.
                     val pendingSub = subText.trim()
@@ -248,6 +277,7 @@ fun ItemDetailsDialog(
                             note = note.trim(),
                             categoryId = if (isSubItem) initial?.categoryId else categoryId,
                             icon = if (isSubItem) initial?.icon.orEmpty() else icon,
+                            priceCents = if (trackPrices) cents else initial?.priceCents,
                             keepChildIds = children.map { it.id }.toSet() - removedChildIds,
                             newChildNames = if (pendingSub.isEmpty()) newChildren else newChildren + pendingSub,
                         )

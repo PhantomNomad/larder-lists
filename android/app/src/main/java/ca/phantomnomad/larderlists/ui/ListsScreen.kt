@@ -115,7 +115,17 @@ fun ListsScreen(
                 Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(top = 12.dp, bottom = 88.dp),
             ) {
-                items(data.lists.sortedBy { it.createdAt }, key = { it.id }) { list ->
+                val (inventories, lists) = data.lists.sortedBy { it.createdAt }.partition { it.isInventory }
+                if (inventories.isNotEmpty() && lists.isNotEmpty()) {
+                    item(key = "header-lists") { HomeHeader("Lists") }
+                }
+                items(lists, key = { it.id }) { list ->
+                    ListCard(list, data, onClick = { onOpen(list.id) })
+                }
+                if (inventories.isNotEmpty()) {
+                    item(key = "header-inventory") { HomeHeader("On hand") }
+                }
+                items(inventories, key = { it.id }) { list ->
                     ListCard(list, data, onClick = { onOpen(list.id) })
                 }
             }
@@ -134,6 +144,16 @@ fun ListsScreen(
     }
 }
 
+@Composable
+private fun HomeHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
+    )
+}
+
 /** One list on the home screen: type emoji, name, what's left, and a progress bar. */
 @Composable
 private fun ListCard(list: ShoppingList, data: LarderData, onClick: () -> Unit) {
@@ -142,6 +162,7 @@ private fun ListCard(list: ShoppingList, data: LarderData, onClick: () -> Unit) 
     val left = topLevel.size - bought
     val progress = when {
         topLevel.isEmpty() -> "Empty"
+        list.isInventory -> topLevel.size.let { if (it == 1) "1 item" else "$it items" }
         left == 0 -> "All bought"
         else -> "$left to buy"
     }
@@ -164,7 +185,7 @@ private fun ListCard(list: ShoppingList, data: LarderData, onClick: () -> Unit) 
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (topLevel.isNotEmpty()) {
+            if (topLevel.isNotEmpty() && !list.isInventory) {
                 Spacer(Modifier.height(6.dp))
                 ProgressBar(bought.toFloat() / topLevel.size)
             }
@@ -176,12 +197,14 @@ fun ListType.emoji(): String = when (this) {
     ListType.GROCERY -> "🛒"
     ListType.GIFT -> "🎁"
     ListType.GENERAL -> "📝"
+    ListType.INVENTORY -> "📦"
 }
 
 fun ListType.label(): String = when (this) {
     ListType.GROCERY -> "Grocery"
     ListType.GIFT -> "Gifts"
     ListType.GENERAL -> "General"
+    ListType.INVENTORY -> "Inventory"
 }
 
 @Composable
@@ -204,7 +227,7 @@ private fun NewListDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Name") },
-                    placeholder = { Text("Groceries") },
+                    placeholder = { Text(if (type == ListType.INVENTORY) "Freezer" else "Groceries") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth(),
@@ -220,7 +243,10 @@ private fun NewListDialog(
                     ) {
                         RadioButton(selected = type == option, onClick = null)
                         Spacer(Modifier.width(12.dp))
-                        Text("${option.emoji()}  ${option.label()}")
+                        Text(
+                            "${option.emoji()}  ${option.label()}" +
+                                if (option == ListType.INVENTORY) " · a freezer, a pantry" else "",
+                        )
                     }
                 }
                 if (households.isNotEmpty()) {

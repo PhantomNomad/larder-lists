@@ -231,6 +231,7 @@ class SyncEngine private constructor(
             "The server didn't let you delete that list, so it's back. Only its owner or someone in its household can delete it."
         op.collection == Collections.LISTS -> "The server didn't accept a change to a list, so it's been undone."
         op.collection == Collections.CATEGORIES -> "The server didn't accept a change to an aisle, so it's been undone."
+        op.collection == Collections.PRODUCTS -> "The server didn't accept a saved product or price, so it's been undone."
         else -> "The server didn't accept a change to an item, so it's been undone."
     }
 
@@ -257,7 +258,8 @@ class SyncEngine private constructor(
         val lists = pb.listAll(Collections.LISTS).map(Mapping::listFrom)
         val categories = pb.listAll(Collections.CATEGORIES).map(Mapping::categoryFrom)
         val items = pb.listAll(Collections.ITEMS).map(Mapping::itemFrom)
-        store.applyServerSnapshot(lists, items, categories)
+        val products = pb.listAll(Collections.PRODUCTS).map(Mapping::productFrom)
+        store.applyServerSnapshot(lists, items, categories, products)
 
         val households = pb.listAll(HOUSEHOLDS).map(Mapping::householdFrom)
         val members = pb.listAll(MEMBERS).map(Mapping::memberFrom)
@@ -404,7 +406,10 @@ class SyncEngine private constructor(
         val pb = client ?: return
         if (realtime != null || !foreground) return
         realtime = pb.openRealtime(
-            topics = listOf(Collections.LISTS, Collections.ITEMS, Collections.CATEGORIES, HOUSEHOLDS, MEMBERS, SHARES, INVITES)
+            topics = listOf(
+                Collections.LISTS, Collections.ITEMS, Collections.CATEGORIES, Collections.PRODUCTS,
+                HOUSEHOLDS, MEMBERS, SHARES, INVITES,
+            )
                 .map { "$it/*" },
             handleChange = { requestSync() },
             handleClosed = {

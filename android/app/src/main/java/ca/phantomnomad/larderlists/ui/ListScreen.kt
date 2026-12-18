@@ -66,7 +66,9 @@ import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.ShoppingList
 import ca.phantomnomad.larderlists.sync.SyncEngine
 import ca.phantomnomad.larderlists.data.categoriesFor
+import ca.phantomnomad.larderlists.data.formatPrice
 import ca.phantomnomad.larderlists.domain.CheckState
+import ca.phantomnomad.larderlists.domain.Inventory
 import ca.phantomnomad.larderlists.domain.buildSections
 import ca.phantomnomad.larderlists.domain.checkState
 import ca.phantomnomad.larderlists.domain.nameKey
@@ -88,6 +90,7 @@ fun ListScreen(
     onOpenAisles: () -> Unit,
     canImport: Boolean,
     onImport: () -> Unit,
+    onScan: () -> Unit,
 ) {
     val listItems = data.items.filter { it.listId == list.id }
     val topLevel = listItems.filter { it.parentId == null }
@@ -105,6 +108,11 @@ fun ListScreen(
         val byName = categories.associateBy { nameKey(it.name) }
         return Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
     }
+
+    /** "Last time" price for a product name, from the household's product memory. */
+    fun lastPriceFor(name: String): String? =
+        data.products.find { it.householdId == list.householdId && it.nameKey == nameKey(name) }
+            ?.lastPriceCents?.let { formatPrice(it) }
 
     var expanded by remember(list.id) { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<Item?>(null) }
@@ -128,6 +136,19 @@ fun ListScreen(
         scope.launch { snackbar.showSnackbar(message, withDismissAction = true) }
     }
 
+    /** Inventory: ticking an item takes one out, with Undo. */
+    fun takeOne(item: Item) {
+        val before = store.takeOne(item.id)
+        if (before.isEmpty()) return
+        val left = Inventory.count(item)?.minus(1) ?: 0
+        val message = if (left > 0) "Took out one ${item.name} · $left left" else "${item.name} is all gone"
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) store.putBack(before)
+        }
+    }
+
     fun offerUndo(message: String, removed: List<Item>) {
         if (removed.isEmpty()) return
         scope.launch {
@@ -148,6 +169,9 @@ fun ListScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onScan) {
+                        Icon(painterResource(R.drawable.ic_barcode), contentDescription = "Scan barcodes")
+                    }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
@@ -168,7 +192,7 @@ fun ListScreen(
                                     menuOpen = false
                                 },
                             )
-                            if (canImport) {
+                            if (canImport && !list.isInventory) {
                                 DropdownMenuItem(
                                     text = { Text("Import recipe…") },
                                     onClick = {
@@ -184,7 +208,15 @@ fun ListScreen(
                                     onOpenAisles()
                                 },
                             )
-                            DropdownMenuItem(
+                            if (!list.isInventory) DropdownMenuItem(
+                                text = { Text("Track prices") },
+                                trailingIcon = { Checkbox(checked = list.trackPrices, onCheckedChange = null) },
+                                onClick = {
+                                    store.setTrackPrices(list.id, !list.trackPrices)
+                                    menuOpen = false
+                                },
+                            )
+                            if (!list.isInventory) DropdownMenuItem(
                                 text = { Text("Clear bought items") },
                                 onClick = {
                                     menuOpen = false
@@ -229,7 +261,7 @@ fun ListScreen(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
             ) {
                 if (topLevel.isEmpty()) {
-                    item(key = "empty") { EmptyList() }
+                    item(key = "empty") { EmptyList(list.isInventory) }
                 }
                 for (section in sections) {
                     val title = section.title
@@ -244,14 +276,23 @@ fun ListScreen(
                     for (parent in section.items) {
                         val kids = childrenOf[parent.id].orEmpty()
                         val isOpen = parent.id in expanded
+                        // In an inventory, a plain-number quantity is a count, shown as "×3" at the right.
+                        val onHand = if (list.isInventory) Inventory.count(parent) else null
                         item(key = parent.id) {
                             ItemRow(
-                                item = parent,
+                                item = if (onHand != null) parent.copy(quantity = "") else parent,
                                 emoji = Emoji.forItem(parent, parent.categoryId?.let { aisles[it] }),
+                                price = when {
+                                    onHand != null -> if (onHand > 1) "×$onHand" else null
+                                    list.trackPrices -> parent.priceCents?.let { formatPrice(it) }
+                                    else -> null
+                                },
                                 kids = kids,
                                 expanded = isOpen,
                                 modifier = Modifier.cardPiece(if (isOpen) CardPiece.TOP else CardPiece.SINGLE, card),
-                                onToggle = { store.replaceItems(toggleParent(parent, kids)) },
+                                onToggle = {
+                                    if (list.isInventory) takeOne(parent) else store.replaceItems(toggleParent(parent, kids))
+                                },
                                 onEdit = { editing = parent },
                                 onExpand = { expanded = if (isOpen) expanded - parent.id else expanded + parent.id },
                             )
@@ -278,6 +319,16 @@ fun ListScreen(
                     }
                 }
             }
+            if (list.trackPrices && !list.isInventory) {
+                val spent = listItems.filter { it.done }.sumOf { it.priceCents ?: 0L }
+                val left = topLevel.count { !it.done }
+                Text(
+                    "In the cart: ${formatPrice(spent)} · $left still to buy",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                )
+            }
             AddItemButton(onClick = { adding = "" })
         }
     }
@@ -292,9 +343,14 @@ fun ListScreen(
             categories = categories,
             suggestIcon = { null },
             suggestAisle = { null },
+            trackPrices = list.trackPrices && !list.isInventory,
+            lastPrice = ::lastPriceFor,
             onDismiss = { editing = null },
             onSave = { d ->
-                store.saveItem(list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames)
+                store.saveItem(
+                    list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames,
+                    priceCents = d.priceCents,
+                )
                 editing = null
             },
             onDelete = {
@@ -313,9 +369,14 @@ fun ListScreen(
             categories = categories,
             suggestIcon = { typed -> data.iconMemory[nameKey(typed)] ?: Emoji.suggest(typed) },
             suggestAisle = { typed -> suggestAisle(typed) },
+            trackPrices = list.trackPrices && !list.isInventory,
+            lastPrice = ::lastPriceFor,
             onDismiss = { adding = null },
             onSave = { d ->
-                store.saveItem(list.id, null, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames)
+                store.saveItem(
+                    list.id, null, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames,
+                    priceCents = d.priceCents,
+                )
                 adding = null
             },
             onDelete = null,
@@ -363,7 +424,7 @@ fun ListScreen(
 }
 
 @Composable
-private fun EmptyList() {
+private fun EmptyList(inventory: Boolean) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -372,9 +433,9 @@ private fun EmptyList() {
     ) {
         EmojiBadge("🧺", size = 72.dp)
         Spacer(Modifier.height(16.dp))
-        Text("Nothing on this list yet", style = MaterialTheme.typography.titleMedium)
+        Text(if (inventory) "Nothing in here yet" else "Nothing on this list yet", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Tap Add item to start.",
+            if (inventory) "Scan what's in it with the barcode button, or tap Add item." else "Tap Add item to start.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -407,6 +468,7 @@ private fun CheckState.toToggleable(): ToggleableState = when (this) {
 private fun ItemRow(
     item: Item,
     emoji: String,
+    price: String?,
     kids: List<Item>,
     expanded: Boolean,
     modifier: Modifier,
@@ -453,6 +515,14 @@ private fun ItemRow(
                     )
                 }
             }
+        }
+        if (price != null) {
+            Text(
+                text = price,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(end = 4.dp),
+            )
         }
         if (kids.isNotEmpty()) {
             Text(

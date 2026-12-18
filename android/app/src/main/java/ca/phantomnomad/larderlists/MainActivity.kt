@@ -21,6 +21,7 @@ import ca.phantomnomad.larderlists.ui.HouseholdScreen
 import ca.phantomnomad.larderlists.ui.ImportScreen
 import ca.phantomnomad.larderlists.ui.ListScreen
 import ca.phantomnomad.larderlists.ui.ListsScreen
+import ca.phantomnomad.larderlists.ui.ScanScreen
 import ca.phantomnomad.larderlists.ui.theme.LarderListsTheme
 
 class MainActivity : ComponentActivity() {
@@ -61,6 +62,7 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
     var openHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAisles by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
+    var showScan by rememberSaveable { mutableStateOf(false) }
     val canImport by engine.recipeImport.collectAsState()
     val notice by engine.notice.collectAsState()
     val openList = openListId?.let { id -> data.lists.find { it.id == id } }
@@ -79,6 +81,11 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
                 onBack = { showAccount = false },
                 onOpenHousehold = { openHouseholdId = it },
             )
+        }
+
+        openList != null && showScan -> {
+            BackHandler { showScan = false }
+            ScanScreen(store = store, data = data, list = openList, onBack = { showScan = false })
         }
 
         openList != null && showImport -> {
@@ -102,6 +109,7 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
                 onOpenAisles = { showAisles = true },
                 canImport = canImport,
                 onImport = { showImport = true },
+                onScan = { showScan = true },
             )
         }
 

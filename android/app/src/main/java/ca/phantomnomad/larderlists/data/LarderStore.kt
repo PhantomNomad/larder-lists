@@ -1,6 +1,7 @@
 package ca.phantomnomad.larderlists.data
 
 import android.content.Context
+import ca.phantomnomad.larderlists.domain.Inventory
 import ca.phantomnomad.larderlists.domain.nameKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,10 @@ class LarderStore private constructor(private val file: File) {
         )
     }
 
+    fun setTrackPrices(listId: String, on: Boolean) = mutate { d ->
+        d.copy(lists = d.lists.map { if (it.id == listId) it.copy(trackPrices = on) else it })
+    }
+
     fun setGroupByCategory(listId: String, grouped: Boolean) = mutate { d ->
         d.copy(lists = d.lists.map { if (it.id == listId) it.copy(groupByCategory = grouped) else it })
     }
@@ -110,6 +115,7 @@ class LarderStore private constructor(private val file: File) {
         icon: String,
         keepChildIds: Set<String>,
         newChildNames: List<String>,
+        priceCents: Long? = null,
     ) = mutate { d ->
         val existing = existingId?.let { id -> d.items.find { it.id == id } }
         val isSubItem = existing?.parentId != null
@@ -120,6 +126,7 @@ class LarderStore private constructor(private val file: File) {
                 note = note,
                 categoryId = if (isSubItem) e.categoryId else categoryId,
                 icon = if (isSubItem) e.icon else icon,
+                priceCents = priceCents,
             )
         } ?: Item(
             id = Ids.newId(),
@@ -130,6 +137,7 @@ class LarderStore private constructor(private val file: File) {
             quantity = quantity,
             note = note,
             icon = icon,
+            priceCents = priceCents,
             sortOrder = (d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L) + 1,
         )
 
@@ -150,7 +158,14 @@ class LarderStore private constructor(private val file: File) {
         val icons = if (isSubItem) d.iconMemory else {
             if (icon.isNotBlank()) d.iconMemory + (key to icon) else d.iconMemory - key
         }
-        d.copy(items = syncParents(items), itemMemory = memory, iconMemory = icons)
+        // A newly entered price becomes this product's "last price".
+        val householdId = d.lists.find { it.id == listId }?.householdId
+        val products = if (priceCents != null && priceCents != existing?.priceCents) {
+            withProduct(d, householdId, name, null, null, null, priceCents)
+        } else {
+            d.products
+        }
+        d.copy(items = syncParents(items), itemMemory = memory, iconMemory = icons, products = products)
     }
 
     /** Adds several top-level items to the end of a list at once (from recipe import). */
@@ -228,6 +243,153 @@ class LarderStore private constructor(private val file: File) {
         }
     }
 
+    // ---- Scanning and prices ------------------------------------------------
+
+    /**
+     * A scanned product matched an item already on the list: tick it (and its sub-items) bought,
+     * record the price, and remember the barcode under the list's name for it.
+     * Returns the items as they were, for "Add separately" or Undo.
+     */
+    fun scanTick(listId: String, itemId: String, code: String, priceCents: Long?): List<Item> {
+        val before = _data.value.items.filter { it.id == itemId || it.parentId == itemId }
+        mutate { d ->
+            val item = d.items.find { it.id == itemId } ?: return@mutate d
+            val householdId = d.lists.find { it.id == listId }?.householdId
+            d.copy(
+                items = d.items.map {
+                    when {
+                        it.id == itemId -> it.copy(done = true, priceCents = priceCents ?: it.priceCents)
+                        it.parentId == itemId -> it.copy(done = true)
+                        else -> it
+                    }
+                },
+                products = withProduct(d, householdId, item.name, code, item.icon, item.categoryId, priceCents),
+            )
+        }
+        return before
+    }
+
+    /** A scanned product isn't on the list: add it, already bought. Returns the new item's id. */
+    fun scanAdd(listId: String, name: String, code: String, icon: String, categoryId: String?, priceCents: Long?): String {
+        val id = Ids.newId()
+        mutate { d ->
+            val householdId = d.lists.find { it.id == listId }?.householdId
+            val order = (d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L) + 1
+            val item = Item(
+                id = id,
+                listId = listId,
+                parentId = null,
+                name = name.trim(),
+                categoryId = categoryId,
+                done = true,
+                sortOrder = order,
+                icon = icon,
+                priceCents = priceCents,
+            )
+            val key = nameKey(name)
+            d.copy(
+                items = d.items + item,
+                products = withProduct(d, householdId, name, code, icon, categoryId, priceCents),
+                itemMemory = if (categoryId != null) d.itemMemory + (key to categoryId) else d.itemMemory,
+                iconMemory = if (icon.isNotBlank()) d.iconMemory + (key to icon) else d.iconMemory,
+            )
+        }
+        return id
+    }
+
+    /**
+     * Adds or updates the product memory record for [name] in a household (or your own, for
+     * householdId == null). Blank or null values leave what's remembered unchanged.
+     */
+    private fun withProduct(
+        d: LarderData,
+        householdId: String?,
+        name: String,
+        code: String?,
+        icon: String?,
+        categoryId: String?,
+        priceCents: Long?,
+    ): List<Product> {
+        val key = nameKey(name)
+        if (key.isEmpty()) return d.products
+        val existing = d.products.find { it.householdId == householdId && it.nameKey == key }
+        val base = existing ?: Product(Ids.newId(), householdId, syncUserId, key, name.trim())
+        val updated = base.copy(
+            name = name.trim(),
+            code = code?.takeIf { it.isNotBlank() } ?: base.code,
+            icon = icon?.takeIf { it.isNotBlank() } ?: base.icon,
+            categoryId = categoryId ?: base.categoryId,
+            lastPriceCents = priceCents ?: base.lastPriceCents,
+            lastPriceAt = if (priceCents != null) System.currentTimeMillis() else base.lastPriceAt,
+        )
+        if (updated == existing) return d.products
+        return d.products.filterNot { it.id == updated.id } + updated
+    }
+
+    // ---- Inventories ---------------------------------------------------------
+    // An inventory item's quantity is how many are on hand: blank means one.
+
+    /**
+     * Scanned into an inventory: one more of it if an item of that name is already there, otherwise
+     * a new item. Returns the item's id and the item as it was before (null if it's new), for Undo.
+     */
+    fun stockAdd(listId: String, name: String, code: String, icon: String, categoryId: String?): Pair<String, Item?> {
+        val key = nameKey(name)
+        val before = _data.value.items.find {
+            it.listId == listId && it.parentId == null && nameKey(it.name) == key && Inventory.count(it) != null
+        }
+        val id = before?.id ?: Ids.newId()
+        mutate { d ->
+            val householdId = d.lists.find { it.id == listId }?.householdId
+            val current = d.items.find { it.id == id }
+            val items = if (current != null) {
+                d.items.map { if (it.id == id) Inventory.withCount(it, (Inventory.count(it) ?: 1) + 1) else it }
+            } else {
+                val order = (d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L) + 1
+                d.items + Item(
+                    id = id,
+                    listId = listId,
+                    parentId = null,
+                    name = name.trim(),
+                    categoryId = categoryId,
+                    sortOrder = order,
+                    icon = icon,
+                )
+            }
+            d.copy(
+                items = items,
+                products = withProduct(d, householdId, name, code, icon, categoryId, null),
+                itemMemory = if (categoryId != null) d.itemMemory + (key to categoryId) else d.itemMemory,
+                iconMemory = if (icon.isNotBlank()) d.iconMemory + (key to icon) else d.iconMemory,
+            )
+        }
+        return id to before
+    }
+
+    /**
+     * Takes one out of an inventory: counts down, and removes the item (with its sub-items) at zero
+     * or when its quantity isn't a plain number. Returns what it was before, for Undo with [putBack].
+     */
+    fun takeOne(itemId: String): List<Item> {
+        val item = _data.value.items.find { it.id == itemId } ?: return emptyList()
+        val count = Inventory.count(item)
+        if (count != null && count > 1) {
+            mutate { d -> d.copy(items = d.items.map { if (it.id == itemId) Inventory.withCount(it, count - 1) else it }) }
+            return listOf(item)
+        }
+        return deleteItem(itemId)
+    }
+
+    /** Puts items back exactly as they were, whether they were changed or removed. */
+    fun putBack(items: List<Item>) {
+        if (items.isEmpty()) return
+        mutate { d ->
+            val byId = items.associateBy { it.id }
+            val existing = d.items.map { it.id }.toSet()
+            d.copy(items = syncParents(d.items.map { byId[it.id] ?: it } + items.filterNot { it.id in existing }))
+        }
+    }
+
     // ---- Aisles ------------------------------------------------------------
     // Aisles belong to a household (householdId set) or to you alone (null), like lists.
 
@@ -300,8 +462,16 @@ class LarderStore private constructor(private val file: File) {
             lists.forEach { outbox = enqueue(outbox, Collections.LISTS, it.id, OpKind.UPSERT) }
             items.sortedBy { if (it.parentId == null) 0 else 1 }
                 .forEach { outbox = enqueue(outbox, Collections.ITEMS, it.id, OpKind.UPSERT) }
+            d.products.forEach { outbox = enqueue(outbox, Collections.PRODUCTS, it.id, OpKind.UPSERT) }
 
-            d.copy(categories = keptCategories, lists = lists, items = items, itemMemory = memory, outbox = outbox)
+            d.copy(
+                categories = keptCategories,
+                lists = lists,
+                items = items,
+                itemMemory = memory,
+                outbox = outbox,
+                products = d.products.map { if (it.ownerId == null) it.copy(ownerId = userId) else it },
+            )
         }
         scheduleSave()
     }
@@ -310,7 +480,12 @@ class LarderStore private constructor(private val file: File) {
      * Replaces local data with what the server has, except records with changes still waiting to be
      * sent: those keep their local version. Records gone from the server are removed locally.
      */
-    fun applyServerSnapshot(lists: List<ShoppingList>, items: List<Item>, categories: List<Category>) {
+    fun applyServerSnapshot(
+        lists: List<ShoppingList>,
+        items: List<Item>,
+        categories: List<Category>,
+        products: List<Product>,
+    ) {
         _data.update { d ->
             fun <T> merge(collection: String, local: List<T>, server: List<T>, id: (T) -> String): List<T> {
                 val pending = d.outbox.filter { it.collection == collection }.associateBy { it.id }
@@ -322,6 +497,7 @@ class LarderStore private constructor(private val file: File) {
                 lists = merge(Collections.LISTS, d.lists, lists) { it.id },
                 items = merge(Collections.ITEMS, d.items, items) { it.id },
                 categories = merge(Collections.CATEGORIES, d.categories, categories) { it.id },
+                products = merge(Collections.PRODUCTS, d.products, products) { it.id },
             )
         }
         scheduleSave()
@@ -401,6 +577,7 @@ class LarderStore private constructor(private val file: File) {
         // New and changed aisles first, so items can be filed in them...
         diff(Collections.CATEGORIES, old.categories, new.categories, deletes = false) { it.id }
         diff(Collections.LISTS, old.lists, new.lists) { it.id }
+        diff(Collections.PRODUCTS, old.products, new.products) { it.id }
         // Parents before sub-items, so a parent always reaches the server first. Items of a deleted list
         // aren't deleted one by one: the server removes them with the list, and if it refuses to delete
         // the list, the items must still be there when it comes back.
@@ -472,7 +649,7 @@ class LarderStore private constructor(private val file: File) {
     )
 
     companion object {
-        private const val FORMAT_VERSION = 3
+        private const val FORMAT_VERSION = 4
 
         @Volatile
         private var instance: LarderStore? = null
@@ -493,6 +670,7 @@ class LarderStore private constructor(private val file: File) {
                         put("createdAt", l.createdAt)
                         put("ownerId", l.ownerId ?: JSONObject.NULL)
                         put("householdId", l.householdId ?: JSONObject.NULL)
+                        put("trackPrices", l.trackPrices)
                     })
                 }
             })
@@ -521,6 +699,7 @@ class LarderStore private constructor(private val file: File) {
                         put("done", i.done)
                         put("sortOrder", i.sortOrder)
                         put("icon", i.icon)
+                        put("priceCents", i.priceCents ?: JSONObject.NULL)
                     })
                 }
             })
@@ -529,6 +708,22 @@ class LarderStore private constructor(private val file: File) {
             })
             put("iconMemory", JSONObject().apply {
                 d.iconMemory.forEach { (k, v) -> put(k, v) }
+            })
+            put("products", JSONArray().apply {
+                d.products.forEach { p ->
+                    put(JSONObject().apply {
+                        put("id", p.id)
+                        put("householdId", p.householdId ?: JSONObject.NULL)
+                        put("ownerId", p.ownerId ?: JSONObject.NULL)
+                        put("nameKey", p.nameKey)
+                        put("name", p.name)
+                        put("code", p.code)
+                        put("icon", p.icon)
+                        put("categoryId", p.categoryId ?: JSONObject.NULL)
+                        put("lastPriceCents", p.lastPriceCents ?: JSONObject.NULL)
+                        put("lastPriceAt", p.lastPriceAt ?: JSONObject.NULL)
+                    })
+                }
             })
             put("households", JSONArray().apply {
                 d.households.forEach { h ->
@@ -558,6 +753,9 @@ class LarderStore private constructor(private val file: File) {
         private fun JSONObject.nullableString(key: String): String? =
             if (!has(key) || isNull(key)) null else getString(key)
 
+        private fun JSONObject.nullableLong(key: String): Long? =
+            if (!has(key) || isNull(key)) null else optLong(key)
+
         private fun fromJson(o: JSONObject): LarderData {
             val lists = o.optJSONArray("lists").objects().map { l ->
                 ShoppingList(
@@ -568,6 +766,7 @@ class LarderStore private constructor(private val file: File) {
                     createdAt = l.optLong("createdAt", 0L),
                     ownerId = l.nullableString("ownerId"),
                     householdId = l.nullableString("householdId"),
+                    trackPrices = l.optBoolean("trackPrices", false),
                 )
             }
             val categories = o.optJSONArray("categories").objects().map { c ->
@@ -592,6 +791,7 @@ class LarderStore private constructor(private val file: File) {
                     done = i.optBoolean("done", false),
                     sortOrder = i.optLong("sortOrder", 0L),
                     icon = i.optString("icon", ""),
+                    priceCents = i.nullableLong("priceCents"),
                 )
             }
             val memory = mutableMapOf<String, String>()
@@ -606,6 +806,20 @@ class LarderStore private constructor(private val file: File) {
                 val kind = runCatching { OpKind.valueOf(op.getString("kind")) }.getOrNull() ?: return@mapNotNull null
                 PendingOp(op.getString("collection"), op.getString("id"), kind, op.optLong("seq", 0L))
             }
+            val products = o.optJSONArray("products").objects().map { p ->
+                Product(
+                    id = p.getString("id"),
+                    householdId = p.nullableString("householdId"),
+                    ownerId = p.nullableString("ownerId"),
+                    nameKey = p.optString("nameKey"),
+                    name = p.optString("name"),
+                    code = p.optString("code", ""),
+                    icon = p.optString("icon", ""),
+                    categoryId = p.nullableString("categoryId"),
+                    lastPriceCents = p.nullableLong("lastPriceCents"),
+                    lastPriceAt = p.nullableLong("lastPriceAt"),
+                )
+            }
             val households = o.optJSONArray("households").objects().map { h ->
                 Household(h.getString("id"), h.optString("name"), h.optString("ownerId"))
             }
@@ -617,7 +831,7 @@ class LarderStore private constructor(private val file: File) {
             }
             return LarderData(
                 lists, categories, items, memory, icons, outbox,
-                households = households, members = members,
+                households = households, members = members, products = products,
             )
         }
 
