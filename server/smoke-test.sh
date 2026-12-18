@@ -180,6 +180,19 @@ api PATCH "/api/collections/lists/records/$ALICE_LIST2" "$ALICE" "$(jq -n --arg 
 check "Alice can move her list into her household" 200 "$STATUS"
 check "and Bob can see it now" 2 "$(count "$BOB" lists)"
 
+echo "Products (barcodes and prices)..."
+api POST /api/collections/products/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --arg h "$HOUSE" \
+    '{owner:$o,household:$h,name_key:"milk",name:"Milk",code:"0012345678905",last_price_cents:649}')"
+check "Alice can save a household product" 200 "$STATUS"
+PRODUCT=$(echo "$BODY" | jq -r .id)
+check "Bob (household) sees it" 1 "$(count "$BOB" products "code = '0012345678905'")"
+check "Carol (not in the household) doesn't" 0 "$(count "$CAROL" products)"
+api PATCH "/api/collections/products/records/$PRODUCT" "$BOB" '{"last_price_cents":699}'
+check "Bob can update its price" 200 "$STATUS"
+api POST /api/collections/products/records "$BOB" "$(jq -n --arg o "$BOB_ID" --arg h "$HOUSE" \
+    '{owner:$o,household:$h,name_key:"milk",name:"Milk"}')"
+check "a second Milk in the same household is refused" 400 "$STATUS"
+
 echo "Deleting lists..."
 api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --arg h "$HOUSE" '{name:"Short-lived",type:"general",owner:$o,household:$h}')"
 DOOMED=$(echo "$BODY" | jq -r .id)
