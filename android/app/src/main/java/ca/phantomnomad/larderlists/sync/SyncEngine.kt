@@ -2,6 +2,10 @@ package ca.phantomnomad.larderlists.sync
 
 import android.content.Context
 import ca.phantomnomad.larderlists.data.Collections
+import ca.phantomnomad.larderlists.data.Deal
+import ca.phantomnomad.larderlists.data.Deals
+import ca.phantomnomad.larderlists.data.DealsStore
+import ca.phantomnomad.larderlists.domain.DealMatching
 import ca.phantomnomad.larderlists.data.ImportedItem
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.OpKind
@@ -40,6 +44,7 @@ sealed interface SyncStatus {
 class SyncEngine private constructor(
     private val store: LarderStore,
     private val sessions: SessionStore,
+    private val dealsStore: DealsStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncLock = Mutex()
@@ -136,6 +141,7 @@ class SyncEngine private constructor(
         sessions.clear()
         _session.value = null
         store.resetLocal()
+        dealsStore.clear()
         _status.value = SyncStatus.SignedOut
     }
 
@@ -363,7 +369,42 @@ class SyncEngine private constructor(
 
     private fun refreshFeatures() {
         val pb = client ?: return
-        runCatching { _recipeImport.value = pb.features().optBoolean("recipeImport", false) }
+        val features = runCatching { pb.features() }.getOrNull() ?: return
+        _recipeImport.value = features.optBoolean("recipeImport", false)
+        if (features.optBoolean("flyers", false)) {
+            runCatching { refreshDeals(pb) }
+        } else if (dealsStore.deals.value.on) {
+            dealsStore.clear()
+        }
+    }
+
+    /** Downloads this week's flier deals, unless the server says nothing has changed. */
+    private fun refreshDeals(pb: PocketBase) {
+        val current = dealsStore.deals.value
+        val reply = pb.deals(if (current.on) current.updated else "")
+        if (!reply.optBoolean("on", false)) {
+            dealsStore.clear()
+            return
+        }
+        if (reply.optBoolean("unchanged", false)) return
+        val arr = reply.optJSONArray("deals") ?: JSONArray()
+        val deals = (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Deal(
+                id = o.optString("id"),
+                merchant = o.optString("merchant"),
+                name = o.optString("name"),
+                priceCents = if (o.isNull("priceCents")) null else o.optLong("priceCents"),
+                priceText = o.optString("priceText"),
+                unit = o.optString("unit"),
+                saleStory = o.optString("saleStory"),
+                validFrom = DealMatching.parseServerDate(o.optString("validFrom")),
+                validTo = DealMatching.parseServerDate(o.optString("validTo")),
+                flyerId = o.optString("flyerId"),
+                grocery = o.optBoolean("grocery", true),
+            )
+        }
+        dealsStore.replace(Deals(on = true, updated = reply.optString("updated"), deals = deals))
     }
 
     /**
@@ -443,7 +484,7 @@ class SyncEngine private constructor(
         private var instance: SyncEngine? = null
 
         fun get(context: Context): SyncEngine = instance ?: synchronized(this) {
-            instance ?: SyncEngine(LarderStore.get(context), SessionStore(context)).also { instance = it }
+            instance ?: SyncEngine(LarderStore.get(context), SessionStore(context), DealsStore.get(context)).also { instance = it }
         }
 
         /**

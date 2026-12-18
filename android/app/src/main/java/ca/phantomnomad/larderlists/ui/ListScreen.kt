@@ -60,7 +60,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.Deal
 import ca.phantomnomad.larderlists.data.Item
+import ca.phantomnomad.larderlists.domain.DealMatching
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.ShoppingList
@@ -91,6 +93,8 @@ fun ListScreen(
     canImport: Boolean,
     onImport: () -> Unit,
     onScan: () -> Unit,
+    deals: List<Deal> = emptyList(),
+    onDeals: () -> Unit = {},
 ) {
     val listItems = data.items.filter { it.listId == list.id }
     val topLevel = listItems.filter { it.parentId == null }
@@ -107,6 +111,22 @@ fun ListScreen(
         // The first of the suggested aisle names that this household actually has.
         val byName = categories.associateBy { nameKey(it.name) }
         return Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
+    }
+
+    // Only grocery fliers: a pet store's "cat milk" shouldn't tag your milk.
+    val groceryDeals = remember(deals) { DealMatching.Index(deals.filter { it.grocery }) }
+
+    /** "🏷 $3.97 at Walmart · until Thu", for an unbought item on a shopping list with a deal this week. */
+    fun dealTag(item: Item): String? {
+        if (list.isInventory || item.done || deals.isEmpty()) return null
+        val deal = groceryDeals.best(item.name) ?: return null
+        val paid = data.products.find { it.householdId == list.householdId && it.nameKey == nameKey(item.name) }?.lastPriceCents
+        val compare = if (paid != null && deal.priceCents != null && deal.unit.isBlank() && deal.priceCents < paid) {
+            " · you paid ${formatPrice(paid)}"
+        } else ""
+        val until = DealMatching.untilText(deal.validTo)
+        return "🏷 ${deal.priceText.ifBlank { "On sale" }} at ${deal.merchant}" +
+            (if (until.isNotBlank()) " · $until" else "") + compare
     }
 
     /** "Last time" price for a product name, from the household's product memory. */
@@ -201,6 +221,13 @@ fun ListScreen(
                                     },
                                 )
                             }
+                            if (deals.isNotEmpty() && !list.isInventory) DropdownMenuItem(
+                                text = { Text("This week's deals…") },
+                                onClick = {
+                                    menuOpen = false
+                                    onDeals()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Aisles…") },
                                 onClick = {
@@ -288,6 +315,7 @@ fun ListScreen(
                                     else -> null
                                 },
                                 kids = kids,
+                                deal = dealTag(parent),
                                 expanded = isOpen,
                                 modifier = Modifier.cardPiece(if (isOpen) CardPiece.TOP else CardPiece.SINGLE, card),
                                 onToggle = {
@@ -470,6 +498,7 @@ private fun ItemRow(
     emoji: String,
     price: String?,
     kids: List<Item>,
+    deal: String?,
     expanded: Boolean,
     modifier: Modifier,
     onToggle: () -> Unit,
@@ -510,6 +539,15 @@ private fun ItemRow(
                         details,
                         style = MaterialTheme.typography.bodySmall,
                         color = muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (deal != null) {
+                    Text(
+                        deal,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

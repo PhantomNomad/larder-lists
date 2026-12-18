@@ -22,12 +22,15 @@ import ca.phantomnomad.larderlists.ui.ImportScreen
 import ca.phantomnomad.larderlists.ui.ListScreen
 import ca.phantomnomad.larderlists.ui.ListsScreen
 import ca.phantomnomad.larderlists.ui.ScanScreen
+import ca.phantomnomad.larderlists.ui.DealsScreen
+import ca.phantomnomad.larderlists.data.DealsStore
 import ca.phantomnomad.larderlists.ui.theme.LarderListsTheme
 
 class MainActivity : ComponentActivity() {
 
     private val store by lazy { LarderStore.get(this) }
     private val engine by lazy { SyncEngine.get(this) }
+    private val dealsStore by lazy { DealsStore.get(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -36,7 +39,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             LarderListsTheme {
-                LarderApp(store, engine)
+                LarderApp(store, engine, dealsStore)
             }
         }
     }
@@ -55,8 +58,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun LarderApp(store: LarderStore, engine: SyncEngine) {
+fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
     val data by store.data.collectAsState()
+    val deals by dealsStore.deals.collectAsState()
+    var showDeals by rememberSaveable { mutableStateOf(false) }
     var openListId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
     var openHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -71,6 +76,17 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
         openHouseholdId != null -> {
             BackHandler { openHouseholdId = null }
             HouseholdScreen(engine = engine, data = data, householdId = openHouseholdId!!, onBack = { openHouseholdId = null })
+        }
+
+        showDeals -> {
+            BackHandler { showDeals = false }
+            DealsScreen(
+                store = store,
+                data = data,
+                deals = deals.deals,
+                preferredListId = openListId,
+                onBack = { showDeals = false },
+            )
         }
 
         showAccount -> {
@@ -110,6 +126,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
                 canImport = canImport,
                 onImport = { showImport = true },
                 onScan = { showScan = true },
+                deals = deals.deals,
+                onDeals = { showDeals = true },
             )
         }
 
@@ -120,6 +138,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
             onAccount = { showAccount = true },
             notice = notice,
             onNoticeShown = { engine.clearNotice() },
+            hasDeals = deals.on && deals.deals.isNotEmpty(),
+            onDeals = { showDeals = true },
         )
     }
 }
