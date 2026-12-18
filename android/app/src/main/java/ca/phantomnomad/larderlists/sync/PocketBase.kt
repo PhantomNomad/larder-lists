@@ -95,6 +95,13 @@ class PocketBase(baseUrl: String, private val http: OkHttpClient = defaultClient
     /** { "recipeImport": true } when the server has an AI key set up. */
     fun features(): JSONObject = request("GET", "/api/larder/features")
 
+    /**
+     * This week's flier deals. With [since] (the "updated" from the last reply), the server answers
+     * just {"unchanged": true} when it hasn't fetched new fliers since.
+     */
+    fun deals(since: String): JSONObject =
+        request("GET", "/api/larder/deals" + if (since.isBlank()) "" else "?since=" + URLEncoder.encode(since, "UTF-8"))
+
     /** Sends a recipe (PDF or text) to be turned into a shopping list. Can take a minute. */
     fun importRecipe(body: JSONObject): JSONObject = request("POST", "/api/larder/import-recipe", body, slowHttp)
 

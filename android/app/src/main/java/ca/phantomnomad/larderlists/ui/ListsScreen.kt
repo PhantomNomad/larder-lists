@@ -59,6 +59,8 @@ fun ListsScreen(
     onAccount: () -> Unit,
     notice: String? = null,
     onNoticeShown: () -> Unit = {},
+    hasDeals: Boolean = false,
+    onDeals: () -> Unit = {},
 ) {
     var showNewList by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -77,6 +79,11 @@ fun ListsScreen(
                 title = { Text("Larder Lists") },
                 colors = larderBarColors(),
                 actions = {
+                    if (hasDeals) {
+                        IconButton(onClick = onDeals) {
+                            Text("🏷️", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
                     IconButton(onClick = onAccount) {
                         Icon(painterResource(R.drawable.ic_account), contentDescription = "Account and sync")
                     }
