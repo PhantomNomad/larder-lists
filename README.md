@@ -52,6 +52,14 @@ The container listens on `127.0.0.1:18090` only. Put it behind Apache or nginx w
 
 Larder Lists will be available on [F-Droid](https://f-droid.org) and IzzyOnDroid once the first release is ready. See [`docs/RELEASING.md`](docs/RELEASING.md).
 
+
+## Privacy
+
+Larder Lists has no ads, analytics or tracking, and no central service: your lists live on the
+server you choose. See the [privacy policy](docs/PRIVACY.md). Each server also shows it at
+`/privacy`, and you can delete your account in the app (**Account → Delete my account**) or at
+your server's `/delete-account` page.
+
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE).

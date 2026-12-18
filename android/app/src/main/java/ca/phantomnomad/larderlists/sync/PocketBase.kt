@@ -108,6 +108,10 @@ class PocketBase(baseUrl: String, private val http: OkHttpClient = defaultClient
     }
 
     /** Sends a recipe (PDF or text) to be turned into a shopping list. Can take a minute. */
+    /** Deletes the signed-in account (the password is checked again). Replies with what happened to its households. */
+    fun deleteAccount(password: String): JSONObject =
+        request("POST", "/api/larder/delete-account", JSONObject().put("password", password))
+
     fun importRecipe(body: JSONObject): JSONObject = request("POST", "/api/larder/import-recipe", body, slowHttp)
 
     private val slowHttp: OkHttpClient by lazy { http.newBuilder().readTimeout(240, TimeUnit.SECONDS).build() }

@@ -236,6 +236,42 @@ api DELETE "/api/collections/household_members/records/$BOB_MEMBERSHIP" "$BOB"
 check "Bob can leave the household" 204 "$STATUS"
 check "and no longer sees its lists" 0 "$(count "$BOB" lists)"
 
+echo "Deleting an account..."
+ERIN_ID=$(make_user erin true);   CREATED_USERS+=("$ERIN_ID")
+FRANK_ID=$(make_user frank true); CREATED_USERS+=("$FRANK_ID")
+ERIN=$(login erin); FRANK=$(login frank)
+api POST /api/collections/households/records "$ERIN" "$(jq -n --arg o "$ERIN_ID" '{name:"Erin and Frank",owner:$o}')"
+SHARED=$(echo "$BODY" | jq -r .id)
+api POST /api/collections/household_members/records "$ADMIN" "$(jq -n --arg h "$SHARED" --arg u "$FRANK_ID" '{household:$h,user:$u,role:"member"}')"
+api POST /api/collections/households/records "$ERIN" "$(jq -n --arg o "$ERIN_ID" '{name:"Just Erin",owner:$o}')"
+SOLO=$(echo "$BODY" | jq -r .id)
+api POST /api/collections/lists/records "$ERIN" "$(jq -n --arg o "$ERIN_ID" --arg h "$SHARED" '{name:"Shared groceries",type:"grocery",owner:$o,household:$h}')"
+SHARED_LIST=$(echo "$BODY" | jq -r .id)
+api POST /api/collections/lists/records "$ERIN" "$(jq -n --arg o "$ERIN_ID" '{name:"Erin only",type:"general",owner:$o}')"
+ERIN_LIST=$(echo "$BODY" | jq -r .id)
+api POST /api/larder/delete-account "" '{"password":"x"}'
+check "deleting needs a signed-in user" 401 "$STATUS"
+api POST /api/larder/delete-account "$ERIN" '{"password":"wrong password"}'
+check "a wrong password is refused" 400 "$STATUS"
+api POST /api/larder/delete-account "$ERIN" "$(jq -n --arg p "$PASS" '{password:$p}')"
+check "Erin can delete her account" 200 "$STATUS"
+api GET "/api/collections/users/records/$ERIN_ID" "$ADMIN"
+check "her account is gone" 404 "$STATUS"
+api GET "/api/collections/households/records/$SHARED" "$FRANK"
+check "the shared household carries on" 200 "$STATUS"
+check "with Frank as its owner" "$FRANK_ID" "$(echo "$BODY" | jq -r .owner)"
+api GET "/api/collections/lists/records/$SHARED_LIST" "$FRANK"
+check "Frank still has the shared list" 200 "$STATUS"
+check "and now owns it" "$FRANK_ID" "$(echo "$BODY" | jq -r .owner)"
+api GET "/api/collections/households/records/$SOLO" "$ADMIN"
+check "the household with only Erin in it is gone" 404 "$STATUS"
+api GET "/api/collections/lists/records/$ERIN_LIST" "$ADMIN"
+check "and so is her personal list" 404 "$STATUS"
+api GET /privacy ""
+check "the privacy page is there" 200 "$STATUS"
+api GET /delete-account ""
+check "the delete-account page is there" 200 "$STATUS"
+
 echo
 if [[ $FAILS -eq 0 ]]; then
     echo "All checks passed."

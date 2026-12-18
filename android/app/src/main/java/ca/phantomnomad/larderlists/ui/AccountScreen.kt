@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +59,98 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Date
 
-/** "Larder Lists 0.5.6 (13)", so you can tell which build is on the phone. */
+/**
+ * Confirms deleting the account with the password, explains what happens to shared things, and
+ * shows the result; closing that signs out and clears this phone.
+ */
+@Composable
+private fun DeleteAccountDialog(engine: SyncEngine, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf<String?>(null) }
+
+    val finished = done
+    if (finished != null) {
+        val close = {
+            engine.signOut()
+            onDismiss()
+        }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Account deleted") },
+            text = { Text(finished) },
+            confirmButton = { TextButton(onClick = close) { Text("OK") } },
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Delete your account?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "This deletes your account, your personal lists and your remembered products from your " +
+                        "server straight away. It can't be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "Shared things stay with the people you share them with: a household you own passes to " +
+                        "its longest-standing other member, and lists you made in a shared household stay with it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    label = { Text("Your password") },
+                    singleLine = true,
+                    enabled = !busy,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = password.isNotEmpty() && !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            done = engine.deleteAccount(password)
+                        } catch (e: ApiException) {
+                            error = e.serverMessage
+                        } catch (e: Exception) {
+                            error = "Couldn't reach your server. Check your connection and try again."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (busy) "Deleting…" else "Delete", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+    )
+}
+
+/** The privacy policy: your server's copy when signed in (with its contact), else the one on GitHub. */
+@Composable
+private fun PrivacyLink(engine: SyncEngine) {
+    val session by engine.session.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    val url = session?.serverUrl?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { "$it/privacy" }
+        ?: "https://github.com/ThreeHundredBaud/larder-lists/blob/main/docs/PRIVACY.md"
+    TextButton(
+        onClick = { runCatching { uriHandler.openUri(url) } },
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+    ) { Text("Privacy policy") }
+}
+
+/** "Larder Lists 0.5.7 (14)", so you can tell which build is on the phone. */
 @Composable
 private fun AppVersion() {
     val context = LocalContext.current
@@ -112,6 +204,7 @@ fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOp
                 SignedInPanel(engine, current, status, pending = data.outbox.size)
                 HouseholdsSection(engine, data, current.userId, onOpenHousehold)
             }
+            PrivacyLink(engine)
             AppVersion()
         }
     }
@@ -305,6 +398,7 @@ private fun SignedInPanel(engine: SyncEngine, session: SessionInfo, status: Sync
     val scope = rememberCoroutineScope()
     var confirmSignOut by remember { mutableStateOf(false) }
     var verifyNote by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
 
     Text(session.name.ifBlank { session.email }, style = MaterialTheme.typography.titleLarge)
     Text(session.email, style = MaterialTheme.typography.bodyMedium)
@@ -351,6 +445,13 @@ private fun SignedInPanel(engine: SyncEngine, session: SessionInfo, status: Sync
 
     OutlinedButton(onClick = { engine.requestSync() }, modifier = Modifier.fillMaxWidth()) { Text("Sync now") }
     Button(onClick = { confirmSignOut = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
+    TextButton(onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) {
+        Text("Delete my account", color = MaterialTheme.colorScheme.error)
+    }
+
+    if (deleting) {
+        DeleteAccountDialog(engine, onDismiss = { deleting = false })
+    }
 
     if (confirmSignOut) {
         AlertDialog(

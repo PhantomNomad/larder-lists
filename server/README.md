@@ -146,3 +146,24 @@ PB_ADMIN_EMAIL=you@example.com ./flyers.sh bacon    # ...plus the deals matching
 After that it refreshes every six hours, and fetches a postal code a household has just set within
 15 minutes. To turn fliers off, set `LARDER_FLYERS=off` and recreate the container; phones drop their
 deals the next time they open.
+
+## Web pages: front page, privacy policy, account deletion
+
+The server shows three simple pages (used by the app and needed for app stores):
+
+- `/` — what this server is, and links to the others
+- `/privacy` — the privacy policy (built from `docs/PRIVACY.md`; after changing that file, run
+  `python3 tools/make_privacy_page.py`)
+- `/delete-account` — lets someone delete their account without the app
+
+They show a contact for whoever runs the server. Set it in `server/.env`, then recreate the container:
+
+```
+LARDER_CONTACT=you@example.com
+```
+
+Deleting an account removes it with its personal lists and remembered products. A household the
+person owns passes to its longest-standing other member (or is deleted if nobody else is in it), and
+what they made in shared households stays with that household. Backups made before the deletion
+still contain the account until they expire (14 days with `backup.sh`).
+

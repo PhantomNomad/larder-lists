@@ -1,0 +1,92 @@
+# Larder Lists privacy policy
+
+*Last updated December 18, 2026*
+
+Larder Lists is a free, open-source app for shared grocery lists, gift lists and inventories. It's
+made by ThreeHundredBaud. This page explains what the app stores, where, and how to delete it.
+
+## The short version
+
+- Your lists live on **a Larder Lists server that you choose** when you sign in. That's usually one
+  run by you, your family or a friend. The app's author doesn't run a central service and doesn't
+  receive your data.
+- There are **no ads, no analytics and no tracking**, and nothing is sold.
+- You can **delete your account** at any time, in the app or on your server's web page.
+
+## Who has your data
+
+Larder Lists has no central service. When you sign in, you type in the address of a Larder Lists
+server, and everything you save goes there. Whoever runs that server can see what's stored on it, in
+the same way the owner of an email server could. If you're not sure who runs yours, ask the person
+who gave you its address.
+
+Each server has its own copy of this policy at `/privacy` (for example
+`https://larder.example.com/privacy`), with a contact for whoever runs it.
+
+## What's stored on your server
+
+- **Your account:** your name, your email address and your password. The password is stored only in
+  scrambled (hashed) form, so nobody can read it.
+- **What you put in the app:** lists, items, quantities, notes, prices, aisles, emoji, inventories,
+  and the products you've scanned (barcode numbers, names and the last price you paid).
+- **Sharing:** the households you're in and who's in them, the lists you've shared and with whom,
+  and the email addresses of people you've invited.
+- **Store fliers (if your server has them turned on):** your household's postal code and choice of
+  stores, if its owner has set them.
+
+Your phone keeps a copy of your lists and of this week's flier deals so the app works without a
+signal, plus a sign-in key for your server. These are removed when you sign out or uninstall the app.
+
+## What leaves your server or phone
+
+Larder Lists only talks to other services for these features, and only when they're used:
+
+- **Barcode lookups (Open Food Facts).** When you scan a product that your household hasn't scanned
+  before, your phone sends its barcode number to [Open Food Facts](https://world.openfoodfacts.org/)
+  to look up its name. Nothing else about you is sent, though, like any website, Open Food Facts
+  sees your phone's internet address.
+- **Store fliers (Flipp).** If your server's owner has turned fliers on, the server sends a postal
+  code (the server's own, or your household's) to Flipp to fetch the local fliers. When you open a
+  flier or a product picture in the app, your phone loads the pictures from Flipp's image server,
+  which sees your phone's internet address.
+- **Recipe import (Anthropic).** If your server's owner has turned it on and you import a recipe,
+  the recipe you choose (a PDF or text) and your aisle names are sent through your server to
+  Anthropic's Claude service to turn it into a shopping list. Nothing is sent unless you import a
+  recipe.
+
+The camera is used only to read barcodes while the scanner is open. Camera pictures aren't saved or
+sent anywhere.
+
+## Deleting your account
+
+You can delete your account at any time:
+
+- **In the app:** go to **Account → Delete my account**.
+- **On the web:** go to your server's `/delete-account` page (for example
+  `https://larder.example.com/delete-account`) and sign in with your email and password. You don't
+  need the app for this.
+
+When you delete your account, it's deleted straight away, along with your personal lists, your
+remembered products and your place in any households. Things you share with other people stay with
+them: a household you own passes to its longest-standing other member (or is deleted if you're the
+only one in it), and the lists and aisles you made in a shared household stay with that household.
+
+Whoever runs your server may keep backups for a while. For example, the backups described in Larder
+Lists' server instructions are kept for 14 days and then deleted.
+
+## Children
+
+Larder Lists isn't directed at children under 13, and the people who run servers shouldn't knowingly
+create accounts for them.
+
+## Changes
+
+If this policy changes, the new version will be posted here with a new date, and in the app's source
+code at <https://github.com/ThreeHundredBaud/larder-lists>.
+
+## Contact
+
+For questions about the app, contact ThreeHundredBaud at
+[threehundredbaud@jackpoint.ca](mailto:threehundredbaud@jackpoint.ca) or open an issue on
+[GitHub](https://github.com/ThreeHundredBaud/larder-lists/issues). For questions about the data on
+your server, contact whoever runs it (see its `/privacy` page).

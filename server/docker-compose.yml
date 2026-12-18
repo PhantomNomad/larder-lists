@@ -13,6 +13,8 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - LARDER_AI_MODEL=${LARDER_AI_MODEL:-claude-sonnet-5-5}
       - LARDER_AI_MAX_TOKENS=${LARDER_AI_MAX_TOKENS:-20000}
+      # Who to contact about this server, shown on its /privacy and /delete-account pages.
+      - LARDER_CONTACT=${LARDER_CONTACT:-}
       # Store fliers from Flipp (unofficial; see server/README.md). LARDER_FLYERS=on turns them on;
       # LARDER_FLYERS_POSTAL_CODE and LARDER_FLYERS_STORES are the default for households that don't
       # choose their own; LARDER_FLYERS_MAX_AREAS caps how many postal codes are fetched.
