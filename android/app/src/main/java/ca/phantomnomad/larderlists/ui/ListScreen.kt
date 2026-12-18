@@ -66,6 +66,7 @@ import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.ShoppingList
 import ca.phantomnomad.larderlists.sync.SyncEngine
 import ca.phantomnomad.larderlists.data.categoriesFor
+import ca.phantomnomad.larderlists.data.formatPrice
 import ca.phantomnomad.larderlists.domain.CheckState
 import ca.phantomnomad.larderlists.domain.buildSections
 import ca.phantomnomad.larderlists.domain.checkState
@@ -88,6 +89,7 @@ fun ListScreen(
     onOpenAisles: () -> Unit,
     canImport: Boolean,
     onImport: () -> Unit,
+    onScan: () -> Unit,
 ) {
     val listItems = data.items.filter { it.listId == list.id }
     val topLevel = listItems.filter { it.parentId == null }
@@ -105,6 +107,11 @@ fun ListScreen(
         val byName = categories.associateBy { nameKey(it.name) }
         return Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
     }
+
+    /** "Last time" price for a product name, from the household's product memory. */
+    fun lastPriceFor(name: String): String? =
+        data.products.find { it.householdId == list.householdId && it.nameKey == nameKey(name) }
+            ?.lastPriceCents?.let { formatPrice(it) }
 
     var expanded by remember(list.id) { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf<Item?>(null) }
@@ -148,6 +155,9 @@ fun ListScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onScan) {
+                        Icon(painterResource(R.drawable.ic_barcode), contentDescription = "Scan barcodes")
+                    }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
@@ -182,6 +192,14 @@ fun ListScreen(
                                 onClick = {
                                     menuOpen = false
                                     onOpenAisles()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Track prices") },
+                                trailingIcon = { Checkbox(checked = list.trackPrices, onCheckedChange = null) },
+                                onClick = {
+                                    store.setTrackPrices(list.id, !list.trackPrices)
+                                    menuOpen = false
                                 },
                             )
                             DropdownMenuItem(
@@ -248,6 +266,7 @@ fun ListScreen(
                             ItemRow(
                                 item = parent,
                                 emoji = Emoji.forItem(parent, parent.categoryId?.let { aisles[it] }),
+                                price = if (list.trackPrices) parent.priceCents?.let { formatPrice(it) } else null,
                                 kids = kids,
                                 expanded = isOpen,
                                 modifier = Modifier.cardPiece(if (isOpen) CardPiece.TOP else CardPiece.SINGLE, card),
@@ -278,6 +297,16 @@ fun ListScreen(
                     }
                 }
             }
+            if (list.trackPrices) {
+                val spent = listItems.filter { it.done }.sumOf { it.priceCents ?: 0L }
+                val left = topLevel.count { !it.done }
+                Text(
+                    "In the cart: ${formatPrice(spent)} · $left still to buy",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                )
+            }
             AddItemButton(onClick = { adding = "" })
         }
     }
@@ -292,9 +321,14 @@ fun ListScreen(
             categories = categories,
             suggestIcon = { null },
             suggestAisle = { null },
+            trackPrices = list.trackPrices,
+            lastPrice = ::lastPriceFor,
             onDismiss = { editing = null },
             onSave = { d ->
-                store.saveItem(list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames)
+                store.saveItem(
+                    list.id, item.id, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames,
+                    priceCents = d.priceCents,
+                )
                 editing = null
             },
             onDelete = {
@@ -313,9 +347,14 @@ fun ListScreen(
             categories = categories,
             suggestIcon = { typed -> data.iconMemory[nameKey(typed)] ?: Emoji.suggest(typed) },
             suggestAisle = { typed -> suggestAisle(typed) },
+            trackPrices = list.trackPrices,
+            lastPrice = ::lastPriceFor,
             onDismiss = { adding = null },
             onSave = { d ->
-                store.saveItem(list.id, null, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames)
+                store.saveItem(
+                    list.id, null, d.name, d.quantity, d.note, d.categoryId, d.icon, d.keepChildIds, d.newChildNames,
+                    priceCents = d.priceCents,
+                )
                 adding = null
             },
             onDelete = null,
@@ -407,6 +446,7 @@ private fun CheckState.toToggleable(): ToggleableState = when (this) {
 private fun ItemRow(
     item: Item,
     emoji: String,
+    price: String?,
     kids: List<Item>,
     expanded: Boolean,
     modifier: Modifier,
@@ -453,6 +493,14 @@ private fun ItemRow(
                     )
                 }
             }
+        }
+        if (price != null) {
+            Text(
+                text = price,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(end = 4.dp),
+            )
         }
         if (kids.isNotEmpty()) {
             Text(

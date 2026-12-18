@@ -8,6 +8,7 @@ import ca.phantomnomad.larderlists.data.Item
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.ListType
 import ca.phantomnomad.larderlists.data.Member
+import ca.phantomnomad.larderlists.data.Product
 import ca.phantomnomad.larderlists.data.Share
 import ca.phantomnomad.larderlists.data.ShoppingList
 import org.json.JSONObject
@@ -30,6 +31,7 @@ object Mapping {
         Collections.LISTS -> data.lists.find { it.id == id }?.let { listBodies(it, userId) }
         Collections.ITEMS -> data.items.find { it.id == id }?.let { itemBodies(it) }
         Collections.CATEGORIES -> data.categories.find { it.id == id }?.let { categoryBodies(it, userId) }
+        Collections.PRODUCTS -> data.products.find { it.id == id }?.let { productBodies(it, userId) }
         else -> null
     }
 
@@ -38,6 +40,7 @@ object Mapping {
             .put("name", l.name)
             .put("type", l.type.name.lowercase(Locale.ROOT))
             .put("group_by_category", l.groupByCategory)
+            .put("track_costs", l.trackPrices)
         val create = JSONObject(update.toString())
             .put("id", l.id)
             .put("owner", l.ownerId ?: userId)
@@ -56,9 +59,26 @@ object Mapping {
             .put("done", i.done)
             .put("sort_order", i.sortOrder)
             .put("icon", i.icon)
+            .put("actual_price_cents", i.priceCents ?: JSONObject.NULL)
         val create = JSONObject(update.toString())
             .put("id", i.id)
             .put("list", i.listId)
+        return Bodies(create, update)
+    }
+
+    private fun productBodies(p: Product, userId: String): Bodies {
+        val update = JSONObject()
+            .put("name_key", p.nameKey)
+            .put("name", p.name)
+            .put("code", p.code)
+            .put("icon", p.icon)
+            .put("category", p.categoryId ?: "")
+            .put("last_price_cents", p.lastPriceCents ?: JSONObject.NULL)
+            .put("last_price_at", p.lastPriceAt?.let { formatDate(it) } ?: "")
+        val create = JSONObject(update.toString())
+            .put("id", p.id)
+            .put("owner", p.ownerId ?: userId)
+            .put("household", p.householdId ?: "")
         return Bodies(create, update)
     }
 
@@ -81,6 +101,7 @@ object Mapping {
         name = o.optString("name"),
         type = runCatching { ListType.valueOf(o.optString("type").uppercase(Locale.ROOT)) }.getOrDefault(ListType.GENERAL),
         groupByCategory = o.optBoolean("group_by_category", true),
+        trackPrices = o.optBoolean("track_costs", false),
         createdAt = parseDate(o.optString("created")),
         ownerId = o.optString("owner").ifBlank { null },
         householdId = o.optString("household").ifBlank { null },
@@ -97,6 +118,21 @@ object Mapping {
         done = o.optBoolean("done", false),
         sortOrder = o.optLong("sort_order", 0L),
         icon = o.optString("icon"),
+        // The server stores "no price" as 0.
+        priceCents = o.optLong("actual_price_cents", 0L).takeIf { it > 0 },
+    )
+
+    fun productFrom(o: JSONObject) = Product(
+        id = o.getString("id"),
+        householdId = o.optString("household").ifBlank { null },
+        ownerId = o.optString("owner").ifBlank { null },
+        nameKey = o.optString("name_key"),
+        name = o.optString("name"),
+        code = o.optString("code"),
+        icon = o.optString("icon"),
+        categoryId = o.optString("category").ifBlank { null },
+        lastPriceCents = o.optLong("last_price_cents", 0L).takeIf { it > 0 },
+        lastPriceAt = parseDate(o.optString("last_price_at")).takeIf { it > 0 },
     )
 
     fun categoryFrom(o: JSONObject) = Category(
@@ -141,11 +177,14 @@ object Mapping {
     )
 
     /** PocketBase dates look like "2026-12-12 19:39:21.123Z". */
+    private fun dateFormat() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+
     private fun parseDate(s: String): Long {
         if (s.isBlank()) return 0L
-        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return runCatching { format.parse(s)?.time }.getOrNull() ?: 0L
+        return runCatching { dateFormat().parse(s)?.time }.getOrNull() ?: 0L
     }
+
+    private fun formatDate(millis: Long): String = dateFormat().format(java.util.Date(millis))
 }

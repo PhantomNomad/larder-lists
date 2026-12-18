@@ -22,8 +22,8 @@ android {
         applicationId = "ca.phantomnomad.larderlists"
         minSdk = 24
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -70,6 +70,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.okhttp)
+    implementation(libs.zxing.android.embedded)
     implementation(libs.okhttp.sse)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

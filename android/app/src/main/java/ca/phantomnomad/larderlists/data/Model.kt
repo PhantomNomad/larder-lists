@@ -14,6 +14,8 @@ data class ShoppingList(
     val ownerId: String? = null,
     /** Household the list belongs to, or null for a personal list. */
     val householdId: String? = null,
+    /** Ask for prices when items are scanned or bought, and show a running total. */
+    val trackPrices: Boolean = false,
 )
 
 /** An aisle. Household aisles have householdId set; personal aisles don't. */
@@ -25,6 +27,24 @@ data class Category(
     val ownerId: String? = null,
     /** Emoji shown for the aisle; blank means "use the default for this aisle's name". */
     val icon: String = "",
+)
+
+/**
+ * Product memory, shared by a household (or kept for yourself): a product's name, barcode, emoji,
+ * aisle and the last price paid. Barcode scans look products up here first, and price boxes show
+ * "last time" from here.
+ */
+data class Product(
+    val id: String,
+    val householdId: String?,
+    val ownerId: String?,
+    val nameKey: String,
+    val name: String,
+    val code: String = "",
+    val icon: String = "",
+    val categoryId: String? = null,
+    val lastPriceCents: Long? = null,
+    val lastPriceAt: Long? = null,
 )
 
 /** A household: a group of people who share all its lists and aisles. */
@@ -112,6 +132,8 @@ data class Item(
     val sortOrder: Long = 0,
     /** The item's own emoji; blank means "show its aisle's emoji". */
     val icon: String = "",
+    /** What was paid for it, in cents, if recorded. */
+    val priceCents: Long? = null,
 )
 
 data class LarderData(
@@ -124,6 +146,8 @@ data class LarderData(
     val iconMemory: Map<String, String> = emptyMap(),
     /** Changes not yet sent to the server, oldest first. Empty when not signed in. */
     val outbox: List<PendingOp> = emptyList(),
+    /** Product memory: barcodes, names and last prices. */
+    val products: List<Product> = emptyList(),
     // Sharing information. Read from the server on each sync and changed only through it,
     // so it isn't queued in the outbox.
     val households: List<Household> = emptyList(),
@@ -140,6 +164,19 @@ object Collections {
     const val LISTS = "lists"
     const val ITEMS = "items"
     const val CATEGORIES = "categories"
+    const val PRODUCTS = "products"
+}
+
+/** "$6.49" from 649 cents. */
+fun formatPrice(cents: Long): String = "$" + String.format(java.util.Locale.US, "%d.%02d", cents / 100, cents % 100)
+
+/** 649 cents from "6.49", "$6.49", "6,49" or "6"; null if it isn't a price. */
+fun parsePrice(text: String): Long? {
+    val clean = text.trim().removePrefix("$").replace(',', '.').trim()
+    if (clean.isEmpty()) return null
+    val value = clean.toBigDecimalOrNull() ?: return null
+    if (value.signum() < 0) return null
+    return value.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toLong()
 }
 
 /** Default aisles with their emoji, in a typical store-walking order. */
