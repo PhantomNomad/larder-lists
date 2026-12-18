@@ -159,6 +159,5 @@ class DealsStore private constructor(private val file: File) {
         /** A number field that may be missing, null, or 0 meaning "not set" from the server. */
         fun JSONObject.floatOrNull(key: String): Float? =
             if (!has(key) || isNull(key)) null else optDouble(key, Double.NaN).takeIf { !it.isNaN() }?.toFloat()
-        }
     }
 }
