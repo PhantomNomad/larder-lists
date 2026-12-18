@@ -270,7 +270,15 @@ class LarderStore private constructor(private val file: File) {
     }
 
     /** A scanned product isn't on the list: add it, already bought. Returns the new item's id. */
-    fun scanAdd(listId: String, name: String, code: String, icon: String, categoryId: String?, priceCents: Long?): String {
+    fun scanAdd(
+        listId: String,
+        name: String,
+        code: String,
+        icon: String,
+        categoryId: String?,
+        priceCents: Long?,
+        quantity: String = "",
+    ): String {
         val id = Ids.newId()
         mutate { d ->
             val householdId = d.lists.find { it.id == listId }?.householdId
@@ -280,6 +288,7 @@ class LarderStore private constructor(private val file: File) {
                 listId = listId,
                 parentId = null,
                 name = name.trim(),
+                quantity = quantity,
                 categoryId = categoryId,
                 done = true,
                 sortOrder = order,
