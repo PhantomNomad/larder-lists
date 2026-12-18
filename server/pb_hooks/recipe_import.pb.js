@@ -34,7 +34,8 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
   }
 
   const instructions = [
-    "Make one combined grocery shopping list for everything in these recipes, by calling the shopping_list tool.",
+    "Make one combined grocery shopping list for everything in these recipes.",
+    "Reply only by calling the shopping_list tool once, with every item. Don't write anything else.",
     "",
     "Rules:",
     "- One item per thing to buy. Merge the same ingredient across all the recipes into a single item.",
@@ -91,12 +92,15 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
   content.push({ type: "text", text: instructions });
 
   const model = $os.getenv("LARDER_AI_MODEL") || "claude-sonnet-5-5";
+  // Room for the model's thinking as well as the list itself. A whole menu needs well over 8000.
+  const maxTokens = parseInt($os.getenv("LARDER_AI_MAX_TOKENS") || "", 10) || 20000;
   let res;
   try {
     res = $http.send({
       url: "https://api.anthropic.com/v1/messages",
       method: "POST",
-      timeout: 180,
+      // Just under the app's own 240 s wait, so the app hears about a timeout rather than giving up first.
+      timeout: 220,
       headers: {
         "content-type": "application/json",
         "x-api-key": apiKey,
@@ -104,10 +108,13 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
       },
       body: JSON.stringify({
         model: model,
-        max_tokens: 8000,
-        system: "You turn recipes into a combined grocery shopping list for a family's shared shopping-list app.",
+        max_tokens: maxTokens,
+        system: "You turn recipes into a combined grocery shopping list for a family's shared shopping-list app. " +
+          "You always answer by calling the shopping_list tool.",
         tools: [tool],
-        tool_choice: { type: "tool", name: "shopping_list" },
+        // Some models don't allow forcing a particular tool, so let the model choose; the
+        // instructions tell it to use the tool, and a plain-JSON answer is accepted below too.
+        tool_choice: { type: "auto" },
         messages: [{ role: "user", content: content }],
       }),
     });
@@ -123,15 +130,60 @@ routerAdd("POST", "/api/larder/import-recipe", (e) => {
   }
 
   const blocks = reply.content || [];
+
+  // Pull an items array out of whatever shape the answer came back in.
+  const asItems = (value) => {
+    if (Array.isArray(value)) return value;
+    if (value && Array.isArray(value.items)) return value.items;
+    if (value && typeof value.items === "string") {
+      try { return asItems(JSON.parse(value.items)); } catch (_) {}
+    }
+    return null;
+  };
+
   let items = null;
+  // 1. The shopping_list tool call (the normal case).
   for (const block of blocks) {
-    if (block.type === "tool_use" && block.input && Array.isArray(block.input.items)) {
-      items = block.input.items;
-      break;
+    if (block.type === "tool_use") {
+      items = asItems(block.input);
+      if (items !== null) break;
     }
   }
+  // 2. A JSON answer written as text, possibly inside a ```json code fence.
   if (items === null) {
-    return e.json(502, { message: "The AI service didn't return a shopping list. Try again, or try pasting the text instead." });
+    for (const block of blocks) {
+      if (block.type !== "text" || !block.text) continue;
+      const text = block.text.replace(/```(?:json)?/g, "");
+      const candidates = [[text.indexOf("{"), text.lastIndexOf("}")], [text.indexOf("["), text.lastIndexOf("]")]];
+      for (const [a, b] of candidates) {
+        if (a < 0 || b <= a) continue;
+        try {
+          items = asItems(JSON.parse(text.substring(a, b + 1)));
+        } catch (_) {}
+        if (items !== null) break;
+      }
+      if (items !== null) break;
+    }
+  }
+
+  if (items === null && reply.stop_reason === "max_tokens") {
+    return e.json(502, {
+      message: "The recipe was too long for one answer (the AI ran out of room). Try importing fewer recipes at a time, " +
+        "or raise LARDER_AI_MAX_TOKENS in the server's .env.",
+    });
+  }
+  if (items === null) {
+    const types = blocks.map((b) => b.type).join(", ") || "none";
+    let snippet = "";
+    for (const block of blocks) {
+      if (block.type === "text" && block.text) { snippet = block.text.substring(0, 300); break; }
+    }
+    e.app.logger().error("Recipe import: no list in reply", "stop_reason", reply.stop_reason, "blocks", types,
+      "text", snippet, "raw", JSON.stringify(reply).substring(0, 3000));
+    return e.json(502, {
+      message: "The AI service didn't return a shopping list (stop reason: " + reply.stop_reason +
+        "; reply parts: " + types + ")" + (snippet ? ". It said: " + snippet : "."),
+    });
   }
 
   e.app.logger().info("Recipe import", "user", e.auth.id, "items", items.length,
