@@ -161,6 +161,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
                 onScan = { showScan = true },
                 deals = deals.deals,
                 onDeals = { showDeals = true },
+                notice = notice,
+                onNoticeShown = { engine.clearNotice() },
             )
         }
 

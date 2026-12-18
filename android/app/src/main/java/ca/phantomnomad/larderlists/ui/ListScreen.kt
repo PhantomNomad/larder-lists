@@ -42,6 +42,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +96,9 @@ fun ListScreen(
     onScan: () -> Unit,
     deals: List<Deal> = emptyList(),
     onDeals: () -> Unit = {},
+    /** A message from syncing, such as a change the server refused; shown here too, not just at home. */
+    notice: String? = null,
+    onNoticeShown: () -> Unit = {},
 ) {
     val listItems = data.items.filter { it.listId == list.id }
     val topLevel = listItems.filter { it.parentId == null }
@@ -150,6 +154,13 @@ fun ListScreen(
     var confirmRemoveShare by remember { mutableStateOf(false) }
     val removeScope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            // Cleared only after it has been seen (clearing changes this effect's key).
+            snackbar.showSnackbar(notice, withDismissAction = true, duration = SnackbarDuration.Long)
+            onNoticeShown()
+        }
+    }
     val scope = rememberCoroutineScope()
 
     fun offerMessage(message: String) {
