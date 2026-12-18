@@ -153,6 +153,27 @@ class SyncEngine private constructor(
         _status.value = SyncStatus.SignedOut
     }
 
+    /**
+     * Deletes your account on the server. Call [signOut] afterwards to clear this phone. Throws
+     * [ApiException] (with the server's message, like a wrong password) if the server refuses.
+     * Returns a sentence about any households that were passed on or deleted.
+     */
+    suspend fun deleteAccount(password: String): String = withContext(Dispatchers.IO) {
+        val (pb, _) = requireSignedIn()
+        val reply = pb.deleteAccount(password)
+        fun names(key: String): List<String> {
+            val arr = reply.optJSONArray(key) ?: return emptyList()
+            return (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+        }
+        val passed = names("householdsPassedOn")
+        val deleted = names("householdsDeleted")
+        listOfNotNull(
+            "Your account has been deleted.",
+            passed.takeIf { it.isNotEmpty() }?.let { "Passed on to another member: ${it.joinToString(", ")}." },
+            deleted.takeIf { it.isNotEmpty() }?.let { "Deleted: ${it.joinToString(", ")}." },
+        ).joinToString(" ")
+    }
+
     /** Asks the server to send the verification email again. */
     suspend fun resendVerification() = withContext(Dispatchers.IO) {
         val s = _session.value ?: return@withContext
