@@ -54,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.AppSettings
 import ca.phantomnomad.larderlists.data.Item
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.LarderStore
@@ -143,7 +144,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
 
                 // 1. What is it? Our own memory first, then Open Food Facts, then ask.
                 status = "Looking up $code…"
-                val found = if (known == null) OpenFoodFacts.lookup(code) else null
+                val found = if (known == null) OpenFoodFacts.lookup(code, AppSettings.get(context).productLanguage.value) else null
                 var names = listOfNotNull(known?.name, found?.name).distinct()
                 if (names.isEmpty()) {
                     val answer = CompletableDeferred<String?>()

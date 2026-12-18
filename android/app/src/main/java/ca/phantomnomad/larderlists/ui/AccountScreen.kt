@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
+import ca.phantomnomad.larderlists.data.AppSettings
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.sync.ApiException
 import ca.phantomnomad.larderlists.sync.PocketBase
@@ -137,6 +139,32 @@ private fun DeleteAccountDialog(engine: SyncEngine, onDismiss: () -> Unit) {
     )
 }
 
+/** Which language scanned products are named in, when Open Food Facts has a name in it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProductLanguageSetting() {
+    val context = LocalContext.current
+    val settings = remember { AppSettings.get(context) }
+    val current by settings.productLanguage.collectAsState()
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Text("Product names", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "When you scan a barcode, use the product's name in this language if it has one.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            for ((code, name) in AppSettings.LANGUAGES) {
+                FilterChip(
+                    selected = current == code,
+                    onClick = { settings.setProductLanguage(code) },
+                    label = { Text(name) },
+                )
+            }
+        }
+    }
+}
+
 /** The privacy policy: your server's copy when signed in (with its contact), else the one on GitHub. */
 @Composable
 private fun PrivacyLink(engine: SyncEngine) {
@@ -204,6 +232,7 @@ fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOp
                 SignedInPanel(engine, current, status, pending = data.outbox.size)
                 HouseholdsSection(engine, data, current.userId, onOpenHousehold)
             }
+            ProductLanguageSetting()
             PrivacyLink(engine)
             AppVersion()
         }
