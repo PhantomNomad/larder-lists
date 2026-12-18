@@ -58,7 +58,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Date
 
-/** "Larder Lists 0.5.4 (11)", so you can tell which build is on the phone. */
+/** "Larder Lists 0.5.5 (12)", so you can tell which build is on the phone. */
 @Composable
 private fun AppVersion() {
     val context = LocalContext.current
