@@ -22,6 +22,10 @@ data class Deal(
     val saleStory: String,
     val validFrom: Long?,
     val validTo: Long?,
+    /** Flipp's id for the flier it's in, for "View flier". */
+    val flyerId: String = "",
+    /** From a grocery flier. Only these are used to tag items on your lists. */
+    val grocery: Boolean = true,
 )
 
 /** This week's deals, and when the server last fetched them ([updated] is the server's own marker). */
@@ -62,7 +66,8 @@ class DealsStore private constructor(private val file: File) {
                         .put("id", x.id).put("merchant", x.merchant).put("name", x.name)
                         .put("priceCents", x.priceCents ?: JSONObject.NULL).put("priceText", x.priceText)
                         .put("unit", x.unit).put("saleStory", x.saleStory)
-                        .put("validFrom", x.validFrom ?: JSONObject.NULL).put("validTo", x.validTo ?: JSONObject.NULL))
+                        .put("validFrom", x.validFrom ?: JSONObject.NULL).put("validTo", x.validTo ?: JSONObject.NULL)
+                        .put("flyerId", x.flyerId).put("grocery", x.grocery))
                 }
             })
 
@@ -80,6 +85,8 @@ class DealsStore private constructor(private val file: File) {
                     saleStory = x.optString("saleStory"),
                     validFrom = if (x.isNull("validFrom")) null else x.optLong("validFrom"),
                     validTo = if (x.isNull("validTo")) null else x.optLong("validTo"),
+                    flyerId = x.optString("flyerId"),
+                    grocery = x.optBoolean("grocery", true),
                 )
             }
             return Deals(o.optBoolean("on", false), o.optString("updated"), list)

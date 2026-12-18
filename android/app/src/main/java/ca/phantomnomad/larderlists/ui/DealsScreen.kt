@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +68,9 @@ fun DealsScreen(
     onBack: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    // Show one store's deals, or every store's (null).
+    var onlyStore by remember { mutableStateOf<String?>(null) }
+    val uriHandler = LocalUriHandler.current
     var adding by remember { mutableStateOf<Deal?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -80,12 +86,14 @@ fun DealsScreen(
             .filter { it.listId in shopping && it.parentId == null && !it.done }
             .map { it.name }
             .distinctBy { nameKey(it) }
-            .flatMap { name -> DealMatching.matching(name, current, now).take(3).map { name to it } }
+            .flatMap { name -> DealMatching.matching(name, current.filter { it.grocery }, now).take(3).map { name to it } }
             .distinctBy { it.second.id }
     }
-    val shown = remember(current, query) {
+    val merchants = remember(current) { current.map { it.merchant }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER) }
+    val shown = remember(current, query, onlyStore) {
         val q = query.trim()
-        if (q.isEmpty()) current else DealMatching.matching(q, current, now)
+        val inStore = if (onlyStore == null) current else current.filter { it.merchant == onlyStore }
+        if (q.isEmpty()) inStore else DealMatching.matching(q, inStore, now)
     }
 
     Scaffold(
@@ -112,6 +120,23 @@ fun DealsScreen(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            if (merchants.size > 1) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "all") {
+                        FilterChip(selected = onlyStore == null, onClick = { onlyStore = null }, label = { Text("All stores") })
+                    }
+                    items(merchants, key = { it }) { m ->
+                        FilterChip(
+                            selected = onlyStore == m,
+                            onClick = { onlyStore = if (onlyStore == m) null else m },
+                            label = { Text(m) },
+                        )
+                    }
+                }
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (current.isEmpty()) {
                     item(key = "none") {
@@ -123,8 +148,8 @@ fun DealsScreen(
                         )
                     }
                 }
-                if (query.isBlank() && wanted.isNotEmpty()) {
-                    item(key = "h-wanted") { DealsHeader("🛒 For your lists") }
+                if (query.isBlank() && onlyStore == null && wanted.isNotEmpty()) {
+                    item(key = "h-wanted") { DealsHeader("🛒 For your lists", emptyList(), {}) }
                     items(wanted, key = { "w-" + it.second.id }) { (itemName, deal) ->
                         DealRow(deal, note = "For “$itemName”", onClick = { adding = deal })
                     }
@@ -140,7 +165,14 @@ fun DealsScreen(
                     }
                 }
                 for ((merchant, storeDeals) in shown.groupBy { it.merchant }.toSortedMap(String.CASE_INSENSITIVE_ORDER)) {
-                    item(key = "h-$merchant") { DealsHeader("🏪 $merchant · ${storeDeals.size}") }
+                    val flyerIds = storeDeals.map { it.flyerId }.filter { it.isNotBlank() }.distinct()
+                    item(key = "h-$merchant") {
+                        DealsHeader(
+                            title = "🏪 $merchant · ${storeDeals.size}",
+                            flyerIds = flyerIds,
+                            onViewFlyer = { id -> runCatching { uriHandler.openUri("https://flipp.com/en-ca/flyer/$id") } },
+                        )
+                    }
                     items(storeDeals, key = { it.id }) { deal -> DealRow(deal, note = null, onClick = { adding = deal }) }
                 }
             }
@@ -170,14 +202,25 @@ fun DealsScreen(
     }
 }
 
+/** A section title, with a "View flier" link for each of the store's fliers (opens Flipp's website). */
 @Composable
-private fun DealsHeader(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
-    )
+private fun DealsHeader(title: String, flyerIds: List<String>, onViewFlyer: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+        )
+        flyerIds.forEachIndexed { i, id ->
+            TextButton(onClick = { onViewFlyer(id) }) {
+                Text(if (flyerIds.size == 1) "View flier" else "Flier ${i + 1}")
+            }
+        }
+    }
 }
 
 @Composable

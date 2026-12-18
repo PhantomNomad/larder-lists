@@ -400,6 +400,8 @@ class SyncEngine private constructor(
                 saleStory = o.optString("saleStory"),
                 validFrom = DealMatching.parseServerDate(o.optString("validFrom")),
                 validTo = DealMatching.parseServerDate(o.optString("validTo")),
+                flyerId = o.optString("flyerId"),
+                grocery = o.optBoolean("grocery", true),
             )
         }
         dealsStore.replace(Deals(on = true, updated = reply.optString("updated"), deals = deals))

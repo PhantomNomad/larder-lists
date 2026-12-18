@@ -116,7 +116,8 @@ fun ListScreen(
     /** "🏷 $3.97 at Walmart · until Thu", for an unbought item on a shopping list with a deal this week. */
     fun dealTag(item: Item): String? {
         if (list.isInventory || item.done || deals.isEmpty()) return null
-        val deal = DealMatching.bestFor(item.name, deals) ?: return null
+        // Only grocery fliers: a pet store's "cat milk" shouldn't tag your milk.
+        val deal = DealMatching.bestFor(item.name, deals.filter { it.grocery }) ?: return null
         val paid = data.products.find { it.householdId == list.householdId && it.nameKey == nameKey(item.name) }?.lastPriceCents
         val compare = if (paid != null && deal.priceCents != null && deal.unit.isBlank() && deal.priceCents < paid) {
             " · you paid ${formatPrice(paid)}"
