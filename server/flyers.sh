@@ -29,7 +29,7 @@ if [[ "$(echo "$reply" | jq -r .on)" != true ]]; then
     exit 1
 fi
 
-echo "$reply" | jq -r '"Postal code \(.postalCode): \(.deals) deals",
+echo "$reply" | jq -r '"Postal code \(.postalCode): \(.deals) deals\(if .unchanged then " (same as last time, so phones skip the download)" else "" end)",
     (.stores | to_entries[] | "  \(.key): \(.value)"),
     "Other stores with fliers here (not fetched):",
     (if (.otherStores | length) == 0 then "  none" else (.otherStores[] | "  \(.)") end),

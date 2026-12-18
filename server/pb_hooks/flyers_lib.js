@@ -117,6 +117,24 @@ function refresh(app) {
     throw new Error("No flier could be read. " + failed.join("; "));
   }
 
+  // Nothing new since last time? Leave the stored deals alone, so phones don't download them again.
+  const fingerprint = (list) => list.map((r) => [r.merchant, r.item_id, r.name, r.price_text, r.valid_to].join("|")).sort().join("\n");
+  const stored = arrayOf(new DynamicModel({ merchant: "", item_id: "", name: "", price_text: "", valid_to: "" }));
+  try {
+    app.db().newQuery("SELECT merchant, item_id, name, price_text, valid_to FROM deals").all(stored);
+  } catch (_) {}
+  const storedRows = stored.map((m) => ({
+    merchant: m.merchant, item_id: m.item_id, name: m.name, price_text: m.price_text,
+    // Stored dates come back as "2026-12-25 06:59:59.000Z", the same form pbDate() makes.
+    valid_to: m.valid_to,
+  }));
+  if (storedRows.length === rows.length && fingerprint(storedRows) === fingerprint(rows)) {
+    return {
+      on: true, unchanged: true, postalCode: cfg.postal, deals: rows.length, stores: perStore,
+      otherStores: Object.keys(skipped).filter((m) => !perStore[m]).sort(), failed: failed,
+    };
+  }
+
   // Replace everything in one go, so the app never sees a half-updated set.
   app.runInTransaction((txApp) => {
     txApp.db().newQuery("DELETE FROM deals").execute();
