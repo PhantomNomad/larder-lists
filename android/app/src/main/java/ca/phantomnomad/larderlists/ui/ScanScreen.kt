@@ -69,6 +69,7 @@ import ca.phantomnomad.larderlists.sync.OpenFoodFacts
 import ca.phantomnomad.larderlists.ui.theme.larderBarColors
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.ResultPoint
+import com.google.zxing.client.android.BeepManager
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
@@ -106,6 +107,12 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
     }
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCamera = granted
+    }
+
+    // The classic scanner beep (it comes with the scanner library). Like other app sounds, it
+    // follows the media volume, and stays quiet when the phone is on silent or vibrate.
+    val beeper = remember(context) {
+        context.findActivity()?.let { activity -> BeepManager(activity).apply { isBeepEnabled = true; isVibrateEnabled = false } }
     }
 
     val events = remember { mutableStateListOf<ScanEvent>() }
@@ -251,6 +258,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                         // and ignore a repeat of the same code within a few seconds.
                         if (!busy && now - (recent[code] ?: 0L) > 4000L) {
                             recent[code] = now
+                            beeper?.playBeepSoundAndVibrate()
                             handle(code)
                         }
                     })
@@ -330,6 +338,16 @@ private fun CameraScanner(onCode: (String) -> Unit) {
         }
     }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+}
+
+/** The activity behind a Compose context, unwrapping any ContextWrappers. */
+private fun Context.findActivity(): android.app.Activity? {
+    var current: Context? = this
+    while (current != null) {
+        if (current is android.app.Activity) return current
+        current = (current as? ContextWrapper)?.baseContext
+    }
+    return null
 }
 
 /** The activity (a LifecycleOwner) behind a Compose context, unwrapping any ContextWrappers. */
