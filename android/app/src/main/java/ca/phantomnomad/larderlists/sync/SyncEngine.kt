@@ -382,7 +382,9 @@ class SyncEngine private constructor(
     /** Downloads this week's flier deals, unless the server says nothing has changed. */
     private fun refreshDeals(pb: PocketBase) {
         val current = dealsStore.deals.value
-        val reply = pb.deals(if (current.on) current.updated else "")
+        // Deals saved by an older version of the app are missing fields: fetch them all again.
+        val upToDate = current.on && current.format == Deals.FORMAT
+        val reply = pb.deals(if (upToDate) current.updated else "")
         if (!reply.optBoolean("on", false)) {
             dealsStore.clear()
             return

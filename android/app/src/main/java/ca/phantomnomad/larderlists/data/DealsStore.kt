@@ -59,7 +59,14 @@ data class Deals(
     val updated: String = "",
     val deals: List<Deal> = emptyList(),
     val flyers: List<Flyer> = emptyList(),
-)
+    /** Which version of the app saved these. Older saves lack newer fields, so they're fetched again. */
+    val format: Int = FORMAT,
+) {
+    companion object {
+        /** 2: flier layouts and deal positions. */
+        const val FORMAT = 2
+    }
+}
 
 /**
  * The current flier deals, kept in their own file (they're replaceable and can be large), so a
@@ -88,6 +95,7 @@ class DealsStore private constructor(private val file: File) {
         }
 
         private fun toJson(d: Deals) = JSONObject()
+            .put("format", d.format)
             .put("on", d.on)
             .put("updated", d.updated)
             .put("deals", JSONArray().apply {
@@ -138,7 +146,7 @@ class DealsStore private constructor(private val file: File) {
             }
             val fa = o.optJSONArray("flyers") ?: JSONArray()
             val flyers = (0 until fa.length()).map { i -> flyerFrom(fa.getJSONObject(i)) }
-            return Deals(o.optBoolean("on", false), o.optString("updated"), list, flyers)
+            return Deals(o.optBoolean("on", false), o.optString("updated"), list, flyers, format = o.optInt("format", 1))
         }
 
         /** A flier from the app's own file or from the server's reply (same field names). */
