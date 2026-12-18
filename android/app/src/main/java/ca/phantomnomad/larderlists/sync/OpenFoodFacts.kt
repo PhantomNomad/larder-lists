@@ -8,7 +8,12 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /** What Open Food Facts knows about a barcode. */
-data class FoundProduct(val name: String, val brand: String)
+data class FoundProduct(
+    val name: String,
+    val brand: String,
+    /** Its Open Food Facts categories, like "en:dairies", "en:cheeses" (general first). */
+    val categories: List<String> = emptyList(),
+)
 
 /**
  * Looks up barcodes in Open Food Facts (openfoodfacts.org), a free, open database of food products.
@@ -31,7 +36,7 @@ object OpenFoodFacts {
         val lang = language.lowercase().filter { it in 'a'..'z' }.take(3).ifEmpty { "en" }
         val fields = listOf(
             "lang", "product_name", "product_name_$lang", "generic_name_$lang",
-            "product_name_en", "product_name_fr", "brands",
+            "product_name_en", "product_name_fr", "brands", "categories_tags",
         ).distinct().joinToString(",")
         val request = Request.Builder()
             .url("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=$fields")
@@ -59,7 +64,9 @@ object OpenFoodFacts {
                     .map { product.optString(it).trim() }
                     .firstOrNull { it.isNotEmpty() }
                     ?: return@use null
-                FoundProduct(name = name, brand = product.optString("brands").substringBefore(',').trim())
+                val tags = product.optJSONArray("categories_tags")
+                val categories = (0 until (tags?.length() ?: 0)).map { tags!!.optString(it) }.filter { it.isNotBlank() }
+                FoundProduct(name = name, brand = product.optString("brands").substringBefore(',').trim(), categories = categories)
             }
         }.getOrNull()
     }

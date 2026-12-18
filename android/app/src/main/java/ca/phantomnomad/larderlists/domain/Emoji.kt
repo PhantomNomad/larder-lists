@@ -234,6 +234,56 @@ object Emoji {
     /** The best aisle name for an item, or null. */
     fun suggestAisleName(name: String): String? = suggestAisleNames(name).firstOrNull()
 
+    /**
+     * Open Food Facts category ids (like "en:salty-snacks"), turned into a suggestion. Checked
+     * most specific first; ids that say where the product is sold come first in this table, so
+     * "en:fruit-juices" is a drink and "en:canned-vegetables" is pantry, not produce.
+     */
+    private val categoryRules: List<Pair<List<String>, Suggestion>> = listOf(
+        listOf("frozen", "ice-creams") to s("❄️", FROZEN),
+        listOf("alcoholic-beverages", "beers", "wines", "spirits", "ciders") to s("🍷", ALCOHOL),
+        listOf("pet-food", "dog-food", "cat-food") to s("🐾", PET),
+        listOf("baby-foods", "baby-milks") to s("👶", PANTRY),
+        listOf("juices", "nectars", "sodas", "waters", "soft-drinks", "beverages", "drinks", "coffees", "teas") to s("🥤", DRINKS),
+        listOf("canned", "tinned", "soups", "pastas", "rices", "noodles", "sauces", "condiments", "spreads",
+            "oils", "vinegars", "pickles", "spices", "legumes", "dried", "pasta", "macaroni") to s("🥫", PANTRY),
+        listOf("breakfast-cereals", "cereals", "granola", "mueslis", "pancake") to s("🥣", BREAKFAST),
+        listOf("flours", "sugars", "baking", "yeasts", "pie-fillings", "cake-mixes") to s("🧁", BAKING),
+        listOf("confectioneries", "candies", "chocolates", "gummies", "chewing-gum") to s("🍬", CANDY),
+        listOf("snacks", "chips", "crisps", "popcorn", "crackers", "pretzels", "nuts", "cookies", "biscuits") to s("🍿", SNACKS),
+        listOf("cheeses", "dairies", "dairy", "milks", "yogurts", "butters", "creams", "eggs") to s("🧀", DAIRY),
+        listOf("breads", "bakery", "pastries", "cakes", "bagels", "tortillas", "buns") to s("🍞", BAKERY),
+        listOf("deli", "cold-cuts", "hams", "salamis") to s("🥪", DELI),
+        listOf("meats", "poultry", "chicken", "beef", "pork", "fish", "seafood", "sausages") to s("🥩", MEAT),
+        listOf("fresh-fruits", "fresh-vegetables", "fruits", "vegetables", "salads", "herbs") to s("🥕", PRODUCE),
+    )
+
+    /**
+     * A suggestion from Open Food Facts categories ("en:cheeses", general first, specific last,
+     * as it lists them), for products whose names don't say what they are ("Old Dutch Ripples").
+     */
+    fun suggestFromCategories(categories: List<String>): Suggestion? {
+        val ids = categories
+            .filter { it.startsWith("en:") }
+            .map { it.removePrefix("en:").lowercase() }
+            // Catch-alls that say nothing about where it's sold.
+            .filterNot { it.startsWith("plant-based-foods") || it == "foods" || it == "groceries" || it == "beverages-and-beverages-preparations" }
+        if (ids.isEmpty()) return null
+        // Anything frozen goes to the Frozen aisle, whatever else it is.
+        if (ids.any { it.contains("frozen") }) return s("❄️", FROZEN)
+        for (id in ids.asReversed()) {
+            val parts = id.split('-')
+            categoryRules.firstOrNull { (keys, _) ->
+                keys.any { key -> if (key.contains('-')) id.contains(key) else key in parts }
+            }?.let { return it.second }
+        }
+        // Otherwise the words of the most specific category ("en:pumpkin-pie-filling" -> filling, pie...).
+        for (id in ids.asReversed()) {
+            suggestFor(id.replace('-', ' '))?.let { return it }
+        }
+        return null
+    }
+
     /** Choices in the emoji picker, roughly grouped like a store. */
     val picker = listOf(
         "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐", "🍒", "🍑", "🥭", "🍍", "🥥", "🥝", "🥑",
