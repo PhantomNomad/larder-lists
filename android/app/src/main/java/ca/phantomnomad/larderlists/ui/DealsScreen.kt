@@ -79,6 +79,9 @@ fun DealsScreen(
         deals.filter { (it.validTo == null || it.validTo >= now) && (it.validFrom == null || it.validFrom <= now) }
     }
 
+    val allIndex = remember(current) { DealMatching.Index(current) }
+    val groceryIndex = remember(current) { DealMatching.Index(current.filter { it.grocery }) }
+
     // Deals for things on your shopping lists that you haven't bought yet.
     val wanted = remember(current, data.items, data.lists) {
         val shopping = data.lists.filterNot { it.isInventory }.map { it.id }.toSet()
@@ -86,14 +89,17 @@ fun DealsScreen(
             .filter { it.listId in shopping && it.parentId == null && !it.done }
             .map { it.name }
             .distinctBy { nameKey(it) }
-            .flatMap { name -> DealMatching.matching(name, current.filter { it.grocery }, now).take(3).map { name to it } }
+            .flatMap { name -> groceryIndex.matching(name, now).take(3).map { name to it } }
             .distinctBy { it.second.id }
     }
     val merchants = remember(current) { current.map { it.merchant }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER) }
     val shown = remember(current, query, onlyStore) {
         val q = query.trim()
-        val inStore = if (onlyStore == null) current else current.filter { it.merchant == onlyStore }
-        if (q.isEmpty()) inStore else DealMatching.matching(q, inStore, now)
+        when {
+            q.isEmpty() && onlyStore == null -> current
+            q.isEmpty() -> current.filter { it.merchant == onlyStore }
+            else -> allIndex.matching(q, now).filter { onlyStore == null || it.merchant == onlyStore }
+        }
     }
 
     Scaffold(

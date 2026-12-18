@@ -15,16 +15,35 @@ object DealMatching {
     fun bestFor(name: String, deals: List<Deal>, now: Long = System.currentTimeMillis()): Deal? =
         matching(name, deals, now).firstOrNull()
 
-    fun matching(name: String, deals: List<Deal>, now: Long = System.currentTimeMillis()): List<Deal> {
-        val itemWords = ScanMatching.words(nameKey(name)).filter { it.length > 2 }
-        if (itemWords.isEmpty()) return emptyList()
-        return deals
-            .filter { d -> (d.validTo == null || d.validTo >= now) && (d.validFrom == null || d.validFrom <= now) }
-            .filter { d ->
-                val dealWords = ScanMatching.words(nameKey(d.name)).toSet()
-                itemWords.all { it in dealWords }
-            }
-            .sortedWith(compareBy<Deal> { it.priceCents == null || it.unit.isNotBlank() }.thenBy { it.priceCents ?: Long.MAX_VALUE })
+    fun matching(name: String, deals: List<Deal>, now: Long = System.currentTimeMillis()): List<Deal> =
+        Index(deals).matching(name, now)
+
+    /**
+     * Deals with their names already split into words, so matching many item names against
+     * thousands of deals stays quick. Build one when the deals change, then ask it repeatedly.
+     */
+    class Index(deals: List<Deal>) {
+        private val byWord: Map<String, List<Pair<Deal, Set<String>>>> = deals
+            .map { d -> d to ScanMatching.words(nameKey(d.name)).toSet() }
+            .flatMap { entry -> entry.second.map { word -> word to entry } }
+            .groupBy({ it.first }, { it.second })
+
+        fun best(name: String, now: Long = System.currentTimeMillis()): Deal? = matching(name, now).firstOrNull()
+
+        fun matching(name: String, now: Long = System.currentTimeMillis()): List<Deal> {
+            val itemWords = ScanMatching.words(nameKey(name)).filter { it.length > 2 }
+            if (itemWords.isEmpty()) return emptyList()
+            // Only deals containing the item's rarest word need checking.
+            val candidates = itemWords.map { byWord[it].orEmpty() }.minByOrNull { it.size }.orEmpty()
+            return candidates
+                .filter { (d, words) ->
+                    (d.validTo == null || d.validTo >= now) && (d.validFrom == null || d.validFrom <= now) &&
+                        itemWords.all { it in words }
+                }
+                .map { it.first }
+                .distinctBy { it.id }
+                .sortedWith(compareBy<Deal> { it.priceCents == null || it.unit.isNotBlank() }.thenBy { it.priceCents ?: Long.MAX_VALUE })
+        }
     }
 
     /** "until Thu" for this week, "until Dec 24" after that; blank if there's no end date. */
