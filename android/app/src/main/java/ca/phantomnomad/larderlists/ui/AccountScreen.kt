@@ -200,7 +200,13 @@ private fun AppVersion() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOpenHousehold: (String) -> Unit) {
+fun AccountScreen(
+    engine: SyncEngine,
+    data: LarderData,
+    onBack: () -> Unit,
+    onOpenHousehold: (String) -> Unit,
+    onOpenRemembered: () -> Unit = {},
+) {
     val session by engine.session.collectAsState()
     val status by engine.status.collectAsState()
 
@@ -233,6 +239,9 @@ fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOp
                 HouseholdsSection(engine, data, current.userId, onOpenHousehold)
             }
             ProductLanguageSetting()
+            OutlinedButton(onClick = onOpenRemembered, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Text("Remembered products…")
+            }
             PrivacyLink(engine)
             AppVersion()
         }

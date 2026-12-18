@@ -335,6 +335,21 @@ class LarderStore private constructor(private val file: File) {
         return d.products.filterNot { it.id == updated.id } + updated
     }
 
+    // ---- Remembered products -------------------------------------------------
+
+    /**
+     * Forgets everything remembered about a product name: this phone's aisle and emoji for it, and
+     * the household's saved products of that name (with their barcodes and last prices). The next
+     * scan or add treats it as new. Items already on lists aren't touched.
+     */
+    fun forgetRemembered(key: String) = mutate { d ->
+        d.copy(
+            itemMemory = d.itemMemory - key,
+            iconMemory = d.iconMemory - key,
+            products = d.products.filterNot { it.nameKey == key },
+        )
+    }
+
     // ---- Inventories ---------------------------------------------------------
     // An inventory item's quantity is how many are on hand: blank means one.
 
