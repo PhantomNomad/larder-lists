@@ -205,6 +205,17 @@ api GET /api/larder/deals "$ALICE"
 check "a signed-in user can read deals" 200 "$STATUS"
 api GET /api/collections/deals/records "$ALICE"
 check "the deals table itself is superuser-only" 403 "$STATUS"
+api PATCH "/api/collections/households/records/$HOUSE" "$ALICE" '{"postal_code":"nope"}'
+check "a household's postal code must look like one" 400 "$STATUS"
+api PATCH "/api/collections/households/records/$HOUSE" "$ALICE" '{"postal_code":"t9w 1b8","flyer_stores":" grocery "}'
+check "Alice (owner) can set the household's postal code" 200 "$STATUS"
+check "it's stored as T9W1B8" T9W1B8 "$(echo "$BODY" | jq -r .postal_code)"
+api PATCH "/api/collections/households/records/$HOUSE" "$BOB" '{"postal_code":"T5K2J1"}'
+check "Bob (not the owner) can't change it" 404 "$([[ $STATUS == 200 ]] && echo changed || echo 404)"
+api GET "/api/larder/deals?household=$HOUSE" "$BOB"
+check "Bob can read his household's deals" 200 "$STATUS"
+api GET "/api/larder/deals?household=$HOUSE" "$CAROL"
+check "Carol (not in the household) can't" 403 "$STATUS"
 
 echo "Deleting lists..."
 api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --arg h "$HOUSE" '{name:"Short-lived",type:"general",owner:$o,household:$h}')"

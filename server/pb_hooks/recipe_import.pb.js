@@ -7,9 +7,14 @@
 
 // Lets the app know whether to show "Import recipe…".
 routerAdd("GET", "/api/larder/features", (e) => {
+  const flyers = require(`${__hooks}/flyers_lib.js`).settings();
   return e.json(200, {
     recipeImport: !!$os.getenv("ANTHROPIC_API_KEY"),
-    flyers: !!($os.getenv("LARDER_FLYERS_POSTAL_CODE") || "").trim(),
+    flyers: flyers.on,
+    // What households get unless they choose their own; only for signed-in users, since this
+    // address can be read without signing in.
+    flyersDefaultPostal: e.auth ? flyers.defaultPostal : "",
+    flyersDefaultStores: e.auth ? flyers.defaultStores : "",
   });
 });
 

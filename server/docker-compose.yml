@@ -13,11 +13,13 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - LARDER_AI_MODEL=${LARDER_AI_MODEL:-claude-sonnet-5-5}
       - LARDER_AI_MAX_TOKENS=${LARDER_AI_MAX_TOKENS:-20000}
-      # Store fliers from Flipp (unofficial; off unless a postal code is set). LARDER_FLYERS_STORES is a
-      # comma-separated list of store names to keep; empty means every grocery flier for that postal code,
-      # and "all" means every flier.
+      # Store fliers from Flipp (unofficial; see server/README.md). LARDER_FLYERS=on turns them on;
+      # LARDER_FLYERS_POSTAL_CODE and LARDER_FLYERS_STORES are the default for households that don't
+      # choose their own; LARDER_FLYERS_MAX_AREAS caps how many postal codes are fetched.
+      - LARDER_FLYERS=${LARDER_FLYERS:-}
       - LARDER_FLYERS_POSTAL_CODE=${LARDER_FLYERS_POSTAL_CODE:-}
       - LARDER_FLYERS_STORES=${LARDER_FLYERS_STORES:-}
+      - LARDER_FLYERS_MAX_AREAS=${LARDER_FLYERS_MAX_AREAS:-5}
     volumes:
       # All data (SQLite database, uploaded files) lives here. Back up this folder.
       - ./pb_data:/pb/pb_data
