@@ -43,6 +43,11 @@ function pbDate(v) {
   return isNaN(t) ? "" : new Date(t).toISOString().replace("T", " ");
 }
 
+function num(v) {
+  const n = parseFloat(v);
+  return isNaN(n) ? null : n;
+}
+
 function isGrocery(flyer) {
   const cats = Array.isArray(flyer.categories) ? flyer.categories : [];
   return cats.some((c) => /grocer/i.test(typeof c === "string" ? c : str(c && c.name)));
@@ -71,6 +76,7 @@ function refresh(app) {
   }
 
   const rows = [];
+  const flyerRows = [];
   const perStore = {};
   const failed = [];
   for (const f of chosen) {
@@ -82,6 +88,18 @@ function refresh(app) {
       failed.push(merchant + ": " + String(err));
       continue;
     }
+    flyerRows.push({
+      flyer_id: str(f.id),
+      merchant: merchant,
+      name: str(f.name).slice(0, 300),
+      path: str(f.path).slice(0, 300),
+      width: num(f.width),
+      height: num(f.height),
+      resolutions: Array.isArray(f.resolutions) ? f.resolutions.map(Number).filter((x) => x > 0) : [],
+      grocery: isGrocery(f),
+      valid_from: pbDate(f.valid_from),
+      valid_to: pbDate(f.valid_to),
+    });
     const items = Array.isArray(reply) ? reply : (Array.isArray(reply.items) ? reply.items : []);
     for (const it of items) {
       const name = str(it.name);
@@ -105,6 +123,13 @@ function refresh(app) {
         unit: post.slice(0, 40),
         sale_story: str(it.sale_story).slice(0, 300),
         grocery: isGrocery(f),
+        // Where it sits on the flier, in full-size units from the top left. Flipp counts down
+        // from the top in negative numbers, so those are flipped.
+        left: num(it.left),
+        right: num(it.right),
+        top: it.top === null || it.top === undefined ? null : -num(it.top),
+        bottom: it.bottom === null || it.bottom === undefined ? null : -num(it.bottom),
+        image_url: str(it.cutout_image_url).slice(0, 500),
         valid_from: pbDate(it.valid_from || f.valid_from),
         valid_to: pbDate(it.valid_to || f.valid_to),
       });
@@ -118,17 +143,21 @@ function refresh(app) {
   }
 
   // Nothing new since last time? Leave the stored deals alone, so phones don't download them again.
-  const fingerprint = (list) => list.map((r) => [r.merchant, r.item_id, r.name, r.price_text, r.valid_to].join("|")).sort().join("\n");
-  const stored = arrayOf(new DynamicModel({ merchant: "", item_id: "", name: "", price_text: "", valid_to: "" }));
+  const fingerprint = (list) => list.map((r) => [r.merchant, r.item_id, r.name, r.price_text, r.valid_to, r.image_url].join("|")).sort().join("\n");
+  const stored = arrayOf(new DynamicModel({ merchant: "", item_id: "", name: "", price_text: "", valid_to: "", image_url: "" }));
+  let storedFlyers = -1;
   try {
-    app.db().newQuery("SELECT merchant, item_id, name, price_text, valid_to FROM deals").all(stored);
+    app.db().newQuery("SELECT merchant, item_id, name, price_text, valid_to, image_url FROM deals").all(stored);
+    const c = new DynamicModel({ n: 0 });
+    app.db().newQuery("SELECT COUNT(*) AS n FROM flyers").one(c);
+    storedFlyers = c.n;
   } catch (_) {}
   const storedRows = stored.map((m) => ({
     merchant: m.merchant, item_id: m.item_id, name: m.name, price_text: m.price_text,
     // Stored dates come back as "2026-12-25 06:59:59.000Z", the same form pbDate() makes.
-    valid_to: m.valid_to,
+    valid_to: m.valid_to, image_url: m.image_url,
   }));
-  if (storedRows.length === rows.length && fingerprint(storedRows) === fingerprint(rows)) {
+  if (storedFlyers === flyerRows.length && storedRows.length === rows.length && fingerprint(storedRows) === fingerprint(rows)) {
     return {
       on: true, unchanged: true, postalCode: cfg.postal, deals: rows.length, stores: perStore,
       otherStores: Object.keys(skipped).filter((m) => !perStore[m]).sort(), failed: failed,
@@ -138,14 +167,18 @@ function refresh(app) {
   // Replace everything in one go, so the app never sees a half-updated set.
   app.runInTransaction((txApp) => {
     txApp.db().newQuery("DELETE FROM deals").execute();
-    const collection = txApp.findCollectionByNameOrId("deals");
-    for (const r of rows) {
+    txApp.db().newQuery("DELETE FROM flyers").execute();
+    const save = (collection, r) => {
       const rec = new Record(collection);
       for (const k in r) {
         if (r[k] !== null && r[k] !== "") rec.set(k, r[k]);
       }
       txApp.save(rec);
-    }
+    };
+    const dealsCollection = txApp.findCollectionByNameOrId("deals");
+    for (const r of rows) save(dealsCollection, r);
+    const flyersCollection = txApp.findCollectionByNameOrId("flyers");
+    for (const r of flyerRows) save(flyersCollection, r);
   });
 
   return {

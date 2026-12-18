@@ -52,6 +52,29 @@ routerAdd("GET", "/api/larder/deals", (e) => {
     validTo: r.getString("valid_to"),
     flyerId: r.getString("flyer_id"),
     grocery: r.getBool("grocery"),
+    left: r.getFloat("left"),
+    top: r.getFloat("top"),
+    right: r.getFloat("right"),
+    bottom: r.getFloat("bottom"),
+    imageUrl: r.getString("image_url"),
   }));
-  return e.json(200, { on: true, updated: updated, deals: deals });
+  let flyers = [];
+  try {
+    flyers = $app.findRecordsByFilter("flyers", "valid_to = '' || valid_to >= {:now}", "merchant", 0, 0, { now: now }).map((r) => {
+      let res = [];
+      try { res = JSON.parse(r.getString("resolutions") || "[]"); } catch (_) {}
+      return {
+        id: r.getString("flyer_id"),
+        merchant: r.getString("merchant"),
+        name: r.getString("name"),
+        path: r.getString("path"),
+        width: r.getFloat("width"),
+        height: r.getFloat("height"),
+        resolutions: res,
+        grocery: r.getBool("grocery"),
+        validTo: r.getString("valid_to"),
+      };
+    });
+  } catch (_) {}
+  return e.json(200, { on: true, updated: updated, deals: deals, flyers: flyers });
 }, $apis.requireAuth("users"));
