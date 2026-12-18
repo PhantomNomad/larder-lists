@@ -401,8 +401,15 @@ class LarderStore private constructor(private val file: File) {
         // New and changed aisles first, so items can be filed in them...
         diff(Collections.CATEGORIES, old.categories, new.categories, deletes = false) { it.id }
         diff(Collections.LISTS, old.lists, new.lists) { it.id }
-        // Parents before sub-items, so a parent always reaches the server first.
-        diff(Collections.ITEMS, old.items, new.items.sortedBy { if (it.parentId == null) 0 else 1 }) { it.id }
+        // Parents before sub-items, so a parent always reaches the server first. Items of a deleted list
+        // aren't deleted one by one: the server removes them with the list, and if it refuses to delete
+        // the list, the items must still be there when it comes back.
+        val deletedLists = old.lists.map { it.id }.toSet() - new.lists.map { it.id }.toSet()
+        diff(
+            Collections.ITEMS,
+            old.items.filterNot { it.listId in deletedLists },
+            new.items.sortedBy { if (it.parentId == null) 0 else 1 },
+        ) { it.id }
         // ...and deleted aisles last, after their items have been moved out of them.
         diff(Collections.CATEGORIES, old.categories, new.categories, upserts = false) { it.id }
         return outbox

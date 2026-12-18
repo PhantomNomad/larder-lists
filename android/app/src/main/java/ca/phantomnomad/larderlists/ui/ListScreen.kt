@@ -42,6 +42,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,8 +112,21 @@ fun ListScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    val session by engine.session.collectAsState()
+    val me = session?.userId
+    // Someone a single list was shared with can't delete it, only take it off their own phone.
+    val myShare = data.shares.find { it.listId == list.id && it.userId == me }
+    val inHousehold = list.householdId != null &&
+        data.members.any { it.householdId == list.householdId && it.userId == me }
+    val canDelete = me == null || list.ownerId == null || list.ownerId == me || inHousehold
+    var confirmRemoveShare by remember { mutableStateOf(false) }
+    val removeScope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    fun offerMessage(message: String) {
+        scope.launch { snackbar.showSnackbar(message, withDismissAction = true) }
+    }
 
     fun offerUndo(message: String, removed: List<Item>) {
         if (removed.isEmpty()) return
@@ -177,13 +191,23 @@ fun ListScreen(
                                     offerUndo("Bought items cleared", store.clearDone(list.id))
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("Delete list") },
-                                onClick = {
-                                    menuOpen = false
-                                    confirmDelete = true
-                                },
-                            )
+                            if (canDelete) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete list") },
+                                    onClick = {
+                                        menuOpen = false
+                                        confirmDelete = true
+                                    },
+                                )
+                            } else if (myShare != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Remove from my lists") },
+                                    onClick = {
+                                        menuOpen = false
+                                        confirmRemoveShare = true
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -300,6 +324,23 @@ fun ListScreen(
 
     if (sharing) {
         ShareListDialog(engine = engine, data = data, list = list, onDismiss = { sharing = false })
+    }
+
+    if (confirmRemoveShare && myShare != null) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveShare = false },
+            title = { Text("Remove ${list.name}?") },
+            text = { Text("It disappears from your lists. It isn't deleted for whoever shared it with you.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveShare = false
+                    removeScope.runAction({}, { message -> message?.let { offerMessage(it) } }, onDone = onBack) {
+                        engine.removeShare(myShare.id)
+                    }
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemoveShare = false }) { Text("Cancel") } },
+        )
     }
 
     if (confirmDelete) {

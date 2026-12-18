@@ -28,7 +28,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +57,19 @@ fun ListsScreen(
     onOpen: (String) -> Unit,
     onCreate: (String, ListType, String?) -> Unit,
     onAccount: () -> Unit,
+    notice: String? = null,
+    onNoticeShown: () -> Unit = {},
 ) {
     var showNewList by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            // Clear it only after it has been seen: clearing changes this effect's key, which would
+            // cancel the snackbar part-way.
+            snackbar.showSnackbar(notice, withDismissAction = true, duration = SnackbarDuration.Long)
+            onNoticeShown()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -68,6 +83,7 @@ fun ListsScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showNewList = true },

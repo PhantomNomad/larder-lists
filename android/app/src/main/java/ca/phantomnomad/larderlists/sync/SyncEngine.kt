@@ -47,6 +47,14 @@ class SyncEngine private constructor(
     private val _status = MutableStateFlow<SyncStatus>(SyncStatus.SignedOut)
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
+    private val _notice = MutableStateFlow<String?>(null)
+    /** A one-off message for the user, such as a change the server refused. Clear it once shown. */
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    fun clearNotice() {
+        _notice.value = null
+    }
+
     private val _recipeImport = MutableStateFlow(false)
     /** True when the server can import recipes (it has an AI key set up). */
     val recipeImport: StateFlow<Boolean> = _recipeImport.asStateFlow()
@@ -209,10 +217,21 @@ class SyncEngine private constructor(
                     e.status == 401 || e.status >= 500 || e.status == 429 -> throw e
                     // The server refused this change (e.g. no longer allowed). Drop it rather than
                     // blocking every later change; the next pull restores the server's version.
-                    else -> store.completeOp(op)
+                    else -> {
+                        store.completeOp(op)
+                        _notice.value = refusedMessage(op)
+                    }
                 }
             }
         }
+    }
+
+    private fun refusedMessage(op: PendingOp): String = when {
+        op.collection == Collections.LISTS && op.kind == OpKind.DELETE ->
+            "The server didn't let you delete that list, so it's back. Only its owner or someone in its household can delete it."
+        op.collection == Collections.LISTS -> "The server didn't accept a change to a list, so it's been undone."
+        op.collection == Collections.CATEGORIES -> "The server didn't accept a change to an aisle, so it's been undone."
+        else -> "The server didn't accept a change to an item, so it's been undone."
     }
 
     private fun send(pb: PocketBase, op: PendingOp, userId: String) {

@@ -62,6 +62,7 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
     var showAisles by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
     val canImport by engine.recipeImport.collectAsState()
+    val notice by engine.notice.collectAsState()
     val openList = openListId?.let { id -> data.lists.find { it.id == id } }
 
     when {
@@ -109,6 +110,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine) {
             onOpen = { openListId = it },
             onCreate = { name, type, householdId -> openListId = store.createList(name, type, householdId) },
             onAccount = { showAccount = true },
+            notice = notice,
+            onNoticeShown = { engine.clearNotice() },
         )
     }
 }
