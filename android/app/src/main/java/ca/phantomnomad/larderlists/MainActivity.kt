@@ -23,6 +23,7 @@ import ca.phantomnomad.larderlists.ui.ListScreen
 import ca.phantomnomad.larderlists.ui.ListsScreen
 import ca.phantomnomad.larderlists.ui.ScanScreen
 import ca.phantomnomad.larderlists.ui.DealsScreen
+import ca.phantomnomad.larderlists.ui.FlyerScreen
 import ca.phantomnomad.larderlists.data.DealsStore
 import ca.phantomnomad.larderlists.ui.theme.LarderListsTheme
 
@@ -62,6 +63,11 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
     val data by store.data.collectAsState()
     val deals by dealsStore.deals.collectAsState()
     var showDeals by rememberSaveable { mutableStateOf(false) }
+    var openFlyerId by rememberSaveable { mutableStateOf<String?>(null) }
+    // The deals page's search and picked store, kept here so they survive opening a flier.
+    var dealsQuery by rememberSaveable { mutableStateOf("") }
+    var dealsPickedStore by rememberSaveable { mutableStateOf<String?>(null) }
+    val openFlyer = openFlyerId?.let { id -> deals.flyers.find { it.id == id && it.viewable } }
     var openListId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
     var openHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,14 +84,41 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
             HouseholdScreen(engine = engine, data = data, householdId = openHouseholdId!!, onBack = { openHouseholdId = null })
         }
 
+        openFlyer != null -> {
+            BackHandler { openFlyerId = null }
+            FlyerScreen(
+                store = store,
+                data = data,
+                flyer = openFlyer,
+                deals = deals.deals,
+                preferredListId = openListId,
+                onBack = { openFlyerId = null },
+            )
+        }
+
         showDeals -> {
-            BackHandler { showDeals = false }
+            BackHandler {
+                showDeals = false
+                // Leaving the deals page starts it fresh next time.
+                dealsQuery = ""
+                dealsPickedStore = null
+            }
             DealsScreen(
                 store = store,
                 data = data,
                 deals = deals.deals,
                 preferredListId = openListId,
-                onBack = { showDeals = false },
+                onBack = {
+                    showDeals = false
+                    dealsQuery = ""
+                    dealsPickedStore = null
+                },
+                flyers = deals.flyers,
+                onOpenFlyer = { openFlyerId = it },
+                query = dealsQuery,
+                onQueryChange = { dealsQuery = it },
+                onlyStore = dealsPickedStore,
+                onStoreChange = { dealsPickedStore = it },
             )
         }
 

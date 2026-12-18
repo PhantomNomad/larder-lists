@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
 import ca.phantomnomad.larderlists.data.Deal
+import ca.phantomnomad.larderlists.data.Flyer
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.categoriesFor
@@ -66,10 +68,14 @@ fun DealsScreen(
     deals: List<Deal>,
     preferredListId: String?,
     onBack: () -> Unit,
+    flyers: List<Flyer> = emptyList(),
+    onOpenFlyer: (String) -> Unit = {},
+    // Kept by the caller, so the search and the picked store are still there after viewing a flier.
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+    onlyStore: String? = null,
+    onStoreChange: (String?) -> Unit = {},
 ) {
-    var query by remember { mutableStateOf("") }
-    // Show one store's deals, or every store's (null).
-    var onlyStore by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
     var adding by remember { mutableStateOf<Deal?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -119,7 +125,7 @@ fun DealsScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = onQueryChange,
                 label = { Text("Search deals") },
                 placeholder = { Text("Bacon, coffee, cheese…") },
                 singleLine = true,
@@ -132,15 +138,25 @@ fun DealsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "all") {
-                        FilterChip(selected = onlyStore == null, onClick = { onlyStore = null }, label = { Text("All stores") })
+                        FilterChip(selected = onlyStore == null, onClick = { onStoreChange(null) }, label = { Text("All stores") })
                     }
                     items(merchants, key = { it }) { m ->
                         FilterChip(
                             selected = onlyStore == m,
-                            onClick = { onlyStore = if (onlyStore == m) null else m },
+                            onClick = { onStoreChange(if (onlyStore == m) null else m) },
                             label = { Text(m) },
                         )
                     }
+                }
+            }
+            // With one store picked, a big button for its flier (or fliers) as printed.
+            val storeFlyers = onlyStore?.let { m -> flyers.filter { it.merchant == m && it.viewable } }.orEmpty()
+            storeFlyers.forEachIndexed { i, f ->
+                Button(
+                    onClick = { onOpenFlyer(f.id) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(if (storeFlyers.size == 1) "📰  Open the ${f.merchant} flier" else "📰  ${f.merchant} flier ${i + 1}")
                 }
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -176,7 +192,11 @@ fun DealsScreen(
                         DealsHeader(
                             title = "🏪 $merchant · ${storeDeals.size}",
                             flyerIds = flyerIds,
-                            onViewFlyer = { id -> runCatching { uriHandler.openUri("https://flipp.com/en-ca/flyer/$id") } },
+                            // The flier inside the app when we have its pages; Flipp's website otherwise.
+                            onViewFlyer = { id ->
+                                if (flyers.any { it.id == id && it.viewable }) onOpenFlyer(id)
+                                else runCatching { uriHandler.openUri("https://flipp.com/en-ca/flyer/$id") }
+                            },
                         )
                     }
                     items(storeDeals, key = { it.id }) { deal -> DealRow(deal, note = null, onClick = { adding = deal }) }
@@ -193,16 +213,8 @@ fun DealsScreen(
             onDismiss = { adding = null },
             onAdd = { listId, name ->
                 adding = null
-                val list = data.lists.find { it.id == listId } ?: return@AddDealDialog
-                val aisles = data.categoriesFor(list)
-                val byName = aisles.associateBy { nameKey(it.name) }
-                val aisle = data.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
-                    ?: Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
-                val icon = data.iconMemory[nameKey(name)] ?: Emoji.suggest(name).orEmpty()
-                val until = DealMatching.untilText(deal.validTo)
-                val note = listOf("${deal.priceText} at ${deal.merchant}".trim(), until).filter { it.isNotBlank() }.joinToString(" · ")
-                store.saveItem(list.id, null, name, "", note, aisle, icon, emptySet(), emptyList())
-                scope.launch { snackbar.showSnackbar("Added to ${list.name}") }
+                val listName = addDealToList(store, data, deal, listId, name)
+                if (listName != null) scope.launch { snackbar.showSnackbar("Added to $listName") }
             },
         )
     }
@@ -261,8 +273,25 @@ private fun DealRow(deal: Deal, note: String?, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Adds a deal to a list as a new item, filed under the aisle and emoji it would get if typed in,
+ * with the price, store and end date as its note. Returns the list's name, or null if it's gone.
+ */
+fun addDealToList(store: LarderStore, data: LarderData, deal: Deal, listId: String, name: String): String? {
+    val list = data.lists.find { it.id == listId } ?: return null
+    val aisles = data.categoriesFor(list)
+    val byName = aisles.associateBy { nameKey(it.name) }
+    val aisle = data.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
+        ?: Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
+    val icon = data.iconMemory[nameKey(name)] ?: Emoji.suggest(name).orEmpty()
+    val until = DealMatching.untilText(deal.validTo)
+    val note = listOf("${deal.priceText} at ${deal.merchant}".trim(), until).filter { it.isNotBlank() }.joinToString(" · ")
+    store.saveItem(list.id, null, name, "", note, aisle, icon, emptySet(), emptyList())
+    return list.name
+}
+
 @Composable
-private fun AddDealDialog(
+fun AddDealDialog(
     deal: Deal,
     data: LarderData,
     preferredListId: String?,

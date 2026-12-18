@@ -58,6 +58,26 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Date
 
+/** "Larder Lists 0.5.5 (12)", so you can tell which build is on the phone. */
+@Composable
+private fun AppVersion() {
+    val context = LocalContext.current
+    val text = remember {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val code = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
+            "Larder Lists ${info.versionName} ($code)"
+        }.getOrDefault("Larder Lists")
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOpenHousehold: (String) -> Unit) {
@@ -92,6 +112,7 @@ fun AccountScreen(engine: SyncEngine, data: LarderData, onBack: () -> Unit, onOp
                 SignedInPanel(engine, current, status, pending = data.outbox.size)
                 HouseholdsSection(engine, data, current.userId, onOpenHousehold)
             }
+            AppVersion()
         }
     }
 }
