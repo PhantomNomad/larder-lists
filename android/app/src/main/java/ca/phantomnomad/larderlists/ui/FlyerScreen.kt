@@ -189,8 +189,10 @@ private fun FlyerView(
             val s = scale()
             val visW = viewW / s
             val visH = viewH / s
-            originX = if (visW >= flyer.width) (flyer.width - visW) / 2f else originX.coerceIn(0f, flyer.width - visW)
-            originY = if (visH >= flyer.height) (flyer.height - visH) / 2f else originY.coerceIn(0f, flyer.height - visH)
+            // A little room past each edge, so the last row of products isn't stuck under a finger.
+            val slack = 48f / s
+            originX = if (visW >= flyer.width) (flyer.width - visW) / 2f else originX.coerceIn(-slack, flyer.width - visW + slack)
+            originY = if (visH >= flyer.height) (flyer.height - visH) / 2f else originY.coerceIn(-slack, flyer.height - visH + slack)
         }
 
         /** Zoom by [factor] keeping the flier point under [focus] (screen pixels) where it is. */
@@ -210,9 +212,9 @@ private fun FlyerView(
         val level = levels.indexOfFirst { 1f / it >= s }.let { if (it < 0) levels.lastIndex else it }
 
         /**
-         * The pieces of zoom level [lvl] on screen, as (address, column, row from the top).
-         * Flipp numbers rows from the bottom of the page up (row 0 is the bottom piece, which is
-         * only partly filled), so the address uses the flipped row number.
+         * The pieces of zoom level [lvl] on screen, as (address, column, row). Flipp lines its
+         * pieces up from the bottom of the flier: row 0 sits on the bottom edge and rows count
+         * upward, so the top row is the one that's only partly filled.
          */
         fun tilesFor(lvl: Int): List<Triple<String, Int, Int>> {
             val res = levels[lvl]
@@ -221,12 +223,13 @@ private fun FlyerView(
             val rows = ceil(flyer.height / res / TILE).toInt()
             val c0 = max(0, floor(originX / span).toInt())
             val c1 = min(cols - 1, floor((originX + viewW / s) / span).toInt())
-            val r0 = max(0, floor(originY / span).toInt())
-            val r1 = min(rows - 1, floor((originY + viewH / s) / span).toInt())
+            // Row r covers from (height - (r + 1) * span) to (height - r * span), measured from the top.
+            val r0 = max(0, floor((flyer.height - (originY + viewH / s)) / span).toInt())
+            val r1 = min(rows - 1, floor((flyer.height - originY) / span).toInt())
             val out = mutableListOf<Triple<String, Int, Int>>()
             val base = IMAGE_HOST + flyer.path.trimStart('/').let { if (it.endsWith("/")) it else "$it/" }
             for (c in c0..c1) for (r in r0..r1) {
-                out += Triple(base + "${lvl}_${c}_${rows - 1 - r}.jpg", c, r)
+                out += Triple(base + "${lvl}_${c}_${r}.jpg", c, r)
             }
             return out
         }
@@ -288,7 +291,7 @@ private fun FlyerView(
                 for ((url, c, r) in tiles) {
                     val img = loaded[url] ?: continue
                     val x = (c * TILE * res - originX) * sc
-                    val y = (r * TILE * res - originY) * sc
+                    val y = (flyer.height - (r + 1) * TILE * res - originY) * sc
                     drawImage(
                         image = img,
                         srcOffset = IntOffset.Zero,
