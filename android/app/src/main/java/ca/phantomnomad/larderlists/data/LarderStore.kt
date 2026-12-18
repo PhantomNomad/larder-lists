@@ -1,6 +1,7 @@
 package ca.phantomnomad.larderlists.data
 
 import android.content.Context
+import ca.phantomnomad.larderlists.domain.Inventory
 import ca.phantomnomad.larderlists.domain.nameKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -323,6 +324,70 @@ class LarderStore private constructor(private val file: File) {
         )
         if (updated == existing) return d.products
         return d.products.filterNot { it.id == updated.id } + updated
+    }
+
+    // ---- Inventories ---------------------------------------------------------
+    // An inventory item's quantity is how many are on hand: blank means one.
+
+    /**
+     * Scanned into an inventory: one more of it if an item of that name is already there, otherwise
+     * a new item. Returns the item's id and the item as it was before (null if it's new), for Undo.
+     */
+    fun stockAdd(listId: String, name: String, code: String, icon: String, categoryId: String?): Pair<String, Item?> {
+        val key = nameKey(name)
+        val before = _data.value.items.find {
+            it.listId == listId && it.parentId == null && nameKey(it.name) == key && Inventory.count(it) != null
+        }
+        val id = before?.id ?: Ids.newId()
+        mutate { d ->
+            val householdId = d.lists.find { it.id == listId }?.householdId
+            val current = d.items.find { it.id == id }
+            val items = if (current != null) {
+                d.items.map { if (it.id == id) Inventory.withCount(it, (Inventory.count(it) ?: 1) + 1) else it }
+            } else {
+                val order = (d.items.filter { it.listId == listId && it.parentId == null }.maxOfOrNull { it.sortOrder } ?: 0L) + 1
+                d.items + Item(
+                    id = id,
+                    listId = listId,
+                    parentId = null,
+                    name = name.trim(),
+                    categoryId = categoryId,
+                    sortOrder = order,
+                    icon = icon,
+                )
+            }
+            d.copy(
+                items = items,
+                products = withProduct(d, householdId, name, code, icon, categoryId, null),
+                itemMemory = if (categoryId != null) d.itemMemory + (key to categoryId) else d.itemMemory,
+                iconMemory = if (icon.isNotBlank()) d.iconMemory + (key to icon) else d.iconMemory,
+            )
+        }
+        return id to before
+    }
+
+    /**
+     * Takes one out of an inventory: counts down, and removes the item (with its sub-items) at zero
+     * or when its quantity isn't a plain number. Returns what it was before, for Undo with [putBack].
+     */
+    fun takeOne(itemId: String): List<Item> {
+        val item = _data.value.items.find { it.id == itemId } ?: return emptyList()
+        val count = Inventory.count(item)
+        if (count != null && count > 1) {
+            mutate { d -> d.copy(items = d.items.map { if (it.id == itemId) Inventory.withCount(it, count - 1) else it }) }
+            return listOf(item)
+        }
+        return deleteItem(itemId)
+    }
+
+    /** Puts items back exactly as they were, whether they were changed or removed. */
+    fun putBack(items: List<Item>) {
+        if (items.isEmpty()) return
+        mutate { d ->
+            val byId = items.associateBy { it.id }
+            val existing = d.items.map { it.id }.toSet()
+            d.copy(items = syncParents(d.items.map { byId[it.id] ?: it } + items.filterNot { it.id in existing }))
+        }
     }
 
     // ---- Aisles ------------------------------------------------------------

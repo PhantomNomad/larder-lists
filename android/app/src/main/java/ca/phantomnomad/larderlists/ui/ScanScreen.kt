@@ -62,6 +62,7 @@ import ca.phantomnomad.larderlists.data.categoriesFor
 import ca.phantomnomad.larderlists.data.formatPrice
 import ca.phantomnomad.larderlists.data.parsePrice
 import ca.phantomnomad.larderlists.domain.Emoji
+import ca.phantomnomad.larderlists.domain.Inventory
 import ca.phantomnomad.larderlists.domain.ScanMatching
 import ca.phantomnomad.larderlists.domain.nameKey
 import ca.phantomnomad.larderlists.sync.OpenFoodFacts
@@ -149,6 +150,26 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                     names = listOf(typed)
                 }
 
+                // Inventory: add it, or one more of it if it's already there. No prices.
+                if (list.isInventory) {
+                    val name = names.first()
+                    val icon = d.iconMemory[nameKey(name)] ?: known?.icon?.takeIf { it.isNotBlank() } ?: Emoji.suggest(name).orEmpty()
+                    val byName = aisles.associateBy { nameKey(it.name) }
+                    val aisle = d.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
+                        ?: Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
+                    val (id, before) = store.stockAdd(list.id, name, code, icon, aisle)
+                    val now = store.data.value.items.find { it.id == id }?.let { Inventory.count(it) } ?: 1
+                    addEvent(
+                        emoji = icon.ifBlank { "📦" },
+                        title = if (before == null) "Added $name" else "One more $name",
+                        detail = "$now in ${list.name}",
+                        undo = { if (before == null) store.deleteItem(id) else store.putBack(listOf(before)) },
+                        separately = null,
+                    )
+                    status = "Done. Point the camera at the next barcode."
+                    return@launch
+                }
+
                 // 2. Is it on the list?
                 val match = ScanMatching.findOnList(d.items, list.id, names)
                 val shownName = match?.name ?: names.first()
@@ -205,7 +226,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Scan · ${list.name}") },
+                title = { Text(if (list.isInventory) "Scan into ${list.name}" else "Scan · ${list.name}") },
                 colors = larderBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -250,7 +271,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp)) {
                 items(events, key = { it.id }) { event -> EventRow(event, onRemoved = { events.remove(event) }) }
             }
-            if (list.trackPrices) {
+            if (list.trackPrices && !list.isInventory) {
                 val spent = data.items.filter { it.listId == list.id && it.done }.sumOf { it.priceCents ?: 0L }
                 val left = data.items.count { it.listId == list.id && it.parentId == null && !it.done }
                 Text(

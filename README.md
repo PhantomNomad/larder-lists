@@ -16,6 +16,8 @@ Larder Lists is a free, open-source Android app for shared shopping lists: groce
 - **Direct sharing.** Share a single list with anyone by email address.
 - **Optional cost tracking.** Per-list switch for estimated vs. actual prices and running totals.
 - **Gift lists** can group by recipient instead of aisle.
+- **Barcode scanning.** Scan products in the store to tick them off (or add them, already bought), with the price if you're tracking costs. Product names come from Open Food Facts and are remembered by your household.
+- **Inventories.** Keep track of what's in the freezer or pantry: scan things in, and tick an item to take one out.
 - **Works offline** in the store; syncs when you're back on signal.
 
 ## Architecture

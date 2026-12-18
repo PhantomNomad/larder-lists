@@ -2,7 +2,8 @@ package ca.phantomnomad.larderlists.data
 
 import java.security.SecureRandom
 
-enum class ListType { GROCERY, GIFT, GENERAL }
+/** INVENTORY is what you have on hand (a freezer, a pantry), not what to buy. */
+enum class ListType { GROCERY, GIFT, GENERAL, INVENTORY }
 
 data class ShoppingList(
     val id: String,
@@ -16,7 +17,9 @@ data class ShoppingList(
     val householdId: String? = null,
     /** Ask for prices when items are scanned or bought, and show a running total. */
     val trackPrices: Boolean = false,
-)
+) {
+    val isInventory: Boolean get() = type == ListType.INVENTORY
+}
 
 /** An aisle. Household aisles have householdId set; personal aisles don't. */
 data class Category(

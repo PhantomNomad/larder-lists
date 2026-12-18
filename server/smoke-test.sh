@@ -193,6 +193,11 @@ api POST /api/collections/products/records "$BOB" "$(jq -n --arg o "$BOB_ID" --a
     '{owner:$o,household:$h,name_key:"milk",name:"Milk"}')"
 check "a second Milk in the same household is refused" 400 "$STATUS"
 
+echo "Inventories..."
+api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --arg h "$HOUSE" '{name:"Freezer",type:"inventory",owner:$o,household:$h}')"
+check "Alice can create a household inventory" 200 "$STATUS"
+check "Bob (household) sees it" 1 "$(count "$BOB" lists "type = 'inventory'")"
+
 echo "Deleting lists..."
 api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --arg h "$HOUSE" '{name:"Short-lived",type:"general",owner:$o,household:$h}')"
 DOOMED=$(echo "$BODY" | jq -r .id)
