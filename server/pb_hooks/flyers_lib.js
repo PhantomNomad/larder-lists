@@ -1,0 +1,123 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+// Store fliers from Flipp, for one postal code. Loaded with require(`${__hooks}/flyers_lib.js`)
+// from inside each handler.
+//
+// Flipp has no public API. These are the addresses its own website reads from, so they can change
+// or stop working at any time, and using them this way isn't something Flipp has agreed to. That's
+// why this is off unless LARDER_FLYERS_POSTAL_CODE is set, and it fetches only a few times a day.
+
+const BASE = "https://flyers-ng.flippback.com/api/flipp";
+
+function settings() {
+  const postal = ($os.getenv("LARDER_FLYERS_POSTAL_CODE") || "").replace(/\s+/g, "").toUpperCase();
+  const stores = ($os.getenv("LARDER_FLYERS_STORES") || "")
+    .split(",").map((s) => s.trim().toLowerCase()).filter((s) => s);
+  return { postal, stores, on: postal.length > 0 };
+}
+
+// A random session id, the way Flipp's website makes one.
+function sid() {
+  let s = "";
+  for (let i = 0; i < 16; i++) s += Math.floor(Math.random() * 10);
+  return s;
+}
+
+function getJson(url) {
+  const res = $http.send({ url: url, method: "GET", timeout: 60, headers: { accept: "application/json" } });
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    throw new Error("Flipp replied " + res.statusCode + " for " + url.replace(/sid=\d+/, "sid=…"));
+  }
+  return res.json;
+}
+
+function str(v) {
+  return v === null || v === undefined ? "" : String(v).trim();
+}
+
+// Flipp's dates look like "2026-12-18T00:00:00-07:00"; PocketBase wants UTC "YYYY-MM-DD HH:MM:SS.sssZ".
+function pbDate(v) {
+  const t = Date.parse(str(v));
+  return isNaN(t) ? "" : new Date(t).toISOString().replace("T", " ");
+}
+
+function isGrocery(flyer) {
+  const cats = Array.isArray(flyer.categories) ? flyer.categories : [];
+  return cats.some((c) => /grocer/i.test(typeof c === "string" ? c : str(c && c.name)));
+}
+
+// Fetches the current fliers and replaces all stored deals. Returns a summary of what it did.
+function refresh(app) {
+  const cfg = settings();
+  if (!cfg.on) return { on: false, message: "Set LARDER_FLYERS_POSTAL_CODE to turn fliers on." };
+
+  const session = sid();
+  const listing = getJson(BASE + "/data?locale=en&postal_code=" + encodeURIComponent(cfg.postal) + "&sid=" + session);
+  const flyers = Array.isArray(listing.flyers) ? listing.flyers : [];
+
+  const chosen = [];
+  const skipped = {};
+  for (const f of flyers) {
+    const merchant = str(f.merchant) || str(f.name);
+    const wanted = cfg.stores.length
+      ? cfg.stores.some((s) => merchant.toLowerCase().indexOf(s) >= 0)
+      : isGrocery(f);
+    if (wanted) chosen.push(f);
+    else skipped[merchant] = true;
+  }
+
+  const rows = [];
+  const perStore = {};
+  for (const f of chosen) {
+    const merchant = str(f.merchant) || str(f.name);
+    const reply = getJson(BASE + "/flyers/" + f.id + "/flyer_items?locale=en&sid=" + session);
+    const items = Array.isArray(reply) ? reply : (Array.isArray(reply.items) ? reply.items : []);
+    for (const it of items) {
+      const name = str(it.name);
+      if (!name) continue; // banners and other pictures without a product
+      const pre = str(it.pre_price_text);
+      const price = str(it.price);
+      const post = str(it.post_price_text);
+      const number = parseFloat(price.replace(/[^0-9.]/g, ""));
+      // "2/" before the price means a multi-buy, so the number isn't the price of one.
+      const cents = price && !pre && !isNaN(number) ? Math.round(number * 100) : null;
+      const text = (pre + (price ? "$" + price.replace(/^\$/, "") : "") + (post ? " " + post : "")).trim();
+      rows.push({
+        merchant: merchant,
+        flyer_id: str(f.id),
+        item_id: str(it.id),
+        name: name.slice(0, 500),
+        price_cents: cents,
+        price_text: text.slice(0, 100),
+        unit: post.slice(0, 40),
+        sale_story: str(it.sale_story).slice(0, 300),
+        valid_from: pbDate(it.valid_from || f.valid_from),
+        valid_to: pbDate(it.valid_to || f.valid_to),
+      });
+      perStore[merchant] = (perStore[merchant] || 0) + 1;
+    }
+  }
+
+  // Replace everything in one go, so the app never sees a half-updated set.
+  app.runInTransaction((txApp) => {
+    txApp.db().newQuery("DELETE FROM deals").execute();
+    const collection = txApp.findCollectionByNameOrId("deals");
+    for (const r of rows) {
+      const rec = new Record(collection);
+      for (const k in r) {
+        if (r[k] !== null && r[k] !== "") rec.set(k, r[k]);
+      }
+      txApp.save(rec);
+    }
+  });
+
+  return {
+    on: true,
+    postalCode: cfg.postal,
+    deals: rows.length,
+    stores: perStore,
+    otherStores: Object.keys(skipped).sort(),
+  };
+}
+
+module.exports = { settings, refresh };

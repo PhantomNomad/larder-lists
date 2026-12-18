@@ -198,6 +198,14 @@ api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --
 check "Alice can create a household inventory" 200 "$STATUS"
 check "Bob (household) sees it" 1 "$(count "$BOB" lists "type = 'inventory'")"
 
+echo "Fliers..."
+api GET /api/larder/deals ""
+check "deals need a signed-in user" 401 "$STATUS"
+api GET /api/larder/deals "$ALICE"
+check "a signed-in user can read deals" 200 "$STATUS"
+api GET /api/collections/deals/records "$ALICE"
+check "the deals table itself is superuser-only" 403 "$STATUS"
+
 echo "Deleting lists..."
 api POST /api/collections/lists/records "$ALICE" "$(jq -n --arg o "$ALICE_ID" --arg h "$HOUSE" '{name:"Short-lived",type:"general",owner:$o,household:$h}')"
 DOOMED=$(echo "$BODY" | jq -r .id)

@@ -109,3 +109,33 @@ With an Anthropic API key, the app can turn a recipe PDF or pasted recipe text i
 4. Try it without the app: `LARDER_EMAIL=you@example.com ./test-import.sh recipes.pdf`
 
 Leave `ANTHROPIC_API_KEY` unset and the app hides the import option.
+
+## Store fliers (optional, unofficial)
+
+The server can fetch this week's grocery fliers for one postal code from Flipp. The app then tags
+items on your lists that are on sale ("🏷 $3.97 at Walmart · until Thu") and has a deals page
+(the 🏷️ button on the home screen) where you can search deals and add them to a list.
+
+Flipp has no public API. This uses the same addresses Flipp's own website reads from, which Flipp
+hasn't agreed to and can change or block at any time. It's off unless you turn it on, it fetches
+only every six hours, and everyone on your server shares the one copy.
+
+Add to `server/.env`:
+
+```
+LARDER_FLYERS_POSTAL_CODE=T9W1A1
+# Optional: only these stores (comma-separated, part of the name is enough). Leave it out to get
+# every grocery flier for the postal code.
+LARDER_FLYERS_STORES=Walmart,Co-op
+```
+
+Then restart the container and fetch once by hand to see what came in:
+
+```bash
+sudo docker compose up -d --force-recreate
+PB_ADMIN_EMAIL=you@example.com ./flyers.sh          # what was fetched, and which other stores have fliers
+PB_ADMIN_EMAIL=you@example.com ./flyers.sh bacon    # ...plus the deals matching "bacon"
+```
+
+After that it refreshes itself every six hours. To turn it off, remove `LARDER_FLYERS_POSTAL_CODE`
+and recreate the container; phones drop their deals the next time they open.

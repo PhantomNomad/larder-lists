@@ -7,7 +7,10 @@
 
 // Lets the app know whether to show "Import recipe…".
 routerAdd("GET", "/api/larder/features", (e) => {
-  return e.json(200, { recipeImport: !!$os.getenv("ANTHROPIC_API_KEY") });
+  return e.json(200, {
+    recipeImport: !!$os.getenv("ANTHROPIC_API_KEY"),
+    flyers: !!($os.getenv("LARDER_FLYERS_POSTAL_CODE") || "").trim(),
+  });
 });
 
 // Body: { "pdf": "<base64>" } or { "text": "..." }, plus "aisles": ["Produce", ...] to file items under.
