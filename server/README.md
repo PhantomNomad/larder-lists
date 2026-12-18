@@ -114,7 +114,9 @@ Leave `ANTHROPIC_API_KEY` unset and the app hides the import option.
 
 The server can fetch this week's grocery fliers for one postal code from Flipp. The app then tags
 items on your lists that are on sale ("🏷 $3.97 at Walmart · until Thu") and has a deals page
-(the 🏷️ button on the home screen) where you can search deals and add them to a list.
+(the 🏷️ button on the home screen) where you can search deals and add them to a list. **View flier** on
+the deals page opens the store's real flier in the app: swipe through the pages, pinch to zoom, and
+tap a product to add it to a list. The flier pictures come straight from Flipp's image server.
 
 Flipp has no public API. This uses the same addresses Flipp's own website reads from, which Flipp
 hasn't agreed to and can change or block at any time. It's off unless you turn it on, it fetches

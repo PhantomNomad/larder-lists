@@ -5,6 +5,7 @@ import ca.phantomnomad.larderlists.data.Collections
 import ca.phantomnomad.larderlists.data.Deal
 import ca.phantomnomad.larderlists.data.Deals
 import ca.phantomnomad.larderlists.data.DealsStore
+import ca.phantomnomad.larderlists.data.DealsStore.Companion.floatOrNull
 import ca.phantomnomad.larderlists.domain.DealMatching
 import ca.phantomnomad.larderlists.data.ImportedItem
 import ca.phantomnomad.larderlists.data.LarderStore
@@ -402,9 +403,16 @@ class SyncEngine private constructor(
                 validTo = DealMatching.parseServerDate(o.optString("validTo")),
                 flyerId = o.optString("flyerId"),
                 grocery = o.optBoolean("grocery", true),
+                left = o.floatOrNull("left"),
+                top = o.floatOrNull("top"),
+                right = o.floatOrNull("right"),
+                bottom = o.floatOrNull("bottom"),
+                imageUrl = o.optString("imageUrl"),
             )
         }
-        dealsStore.replace(Deals(on = true, updated = reply.optString("updated"), deals = deals))
+        val fa = reply.optJSONArray("flyers") ?: JSONArray()
+        val flyers = (0 until fa.length()).map { DealsStore.flyerFrom(fa.getJSONObject(it)) }
+        dealsStore.replace(Deals(on = true, updated = reply.optString("updated"), deals = deals, flyers = flyers))
     }
 
     /**

@@ -23,6 +23,7 @@ import ca.phantomnomad.larderlists.ui.ListScreen
 import ca.phantomnomad.larderlists.ui.ListsScreen
 import ca.phantomnomad.larderlists.ui.ScanScreen
 import ca.phantomnomad.larderlists.ui.DealsScreen
+import ca.phantomnomad.larderlists.ui.FlyerScreen
 import ca.phantomnomad.larderlists.data.DealsStore
 import ca.phantomnomad.larderlists.ui.theme.LarderListsTheme
 
@@ -62,6 +63,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
     val data by store.data.collectAsState()
     val deals by dealsStore.deals.collectAsState()
     var showDeals by rememberSaveable { mutableStateOf(false) }
+    var openFlyerId by rememberSaveable { mutableStateOf<String?>(null) }
+    val openFlyer = openFlyerId?.let { id -> deals.flyers.find { it.id == id && it.viewable } }
     var openListId by rememberSaveable { mutableStateOf<String?>(null) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
     var openHouseholdId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -78,6 +81,18 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
             HouseholdScreen(engine = engine, data = data, householdId = openHouseholdId!!, onBack = { openHouseholdId = null })
         }
 
+        openFlyer != null -> {
+            BackHandler { openFlyerId = null }
+            FlyerScreen(
+                store = store,
+                data = data,
+                flyer = openFlyer,
+                deals = deals.deals,
+                preferredListId = openListId,
+                onBack = { openFlyerId = null },
+            )
+        }
+
         showDeals -> {
             BackHandler { showDeals = false }
             DealsScreen(
@@ -86,6 +101,8 @@ fun LarderApp(store: LarderStore, engine: SyncEngine, dealsStore: DealsStore) {
                 deals = deals.deals,
                 preferredListId = openListId,
                 onBack = { showDeals = false },
+                flyers = deals.flyers,
+                onOpenFlyer = { openFlyerId = it },
             )
         }
 

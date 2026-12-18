@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import ca.phantomnomad.larderlists.R
 import ca.phantomnomad.larderlists.data.Deal
+import ca.phantomnomad.larderlists.data.Flyer
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.LarderStore
 import ca.phantomnomad.larderlists.data.categoriesFor
@@ -66,6 +67,8 @@ fun DealsScreen(
     deals: List<Deal>,
     preferredListId: String?,
     onBack: () -> Unit,
+    flyers: List<Flyer> = emptyList(),
+    onOpenFlyer: (String) -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     // Show one store's deals, or every store's (null).
@@ -176,7 +179,11 @@ fun DealsScreen(
                         DealsHeader(
                             title = "🏪 $merchant · ${storeDeals.size}",
                             flyerIds = flyerIds,
-                            onViewFlyer = { id -> runCatching { uriHandler.openUri("https://flipp.com/en-ca/flyer/$id") } },
+                            // The flier inside the app when we have its pages; Flipp's website otherwise.
+                            onViewFlyer = { id ->
+                                if (flyers.any { it.id == id && it.viewable }) onOpenFlyer(id)
+                                else runCatching { uriHandler.openUri("https://flipp.com/en-ca/flyer/$id") }
+                            },
                         )
                     }
                     items(storeDeals, key = { it.id }) { deal -> DealRow(deal, note = null, onClick = { adding = deal }) }
@@ -193,16 +200,8 @@ fun DealsScreen(
             onDismiss = { adding = null },
             onAdd = { listId, name ->
                 adding = null
-                val list = data.lists.find { it.id == listId } ?: return@AddDealDialog
-                val aisles = data.categoriesFor(list)
-                val byName = aisles.associateBy { nameKey(it.name) }
-                val aisle = data.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
-                    ?: Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
-                val icon = data.iconMemory[nameKey(name)] ?: Emoji.suggest(name).orEmpty()
-                val until = DealMatching.untilText(deal.validTo)
-                val note = listOf("${deal.priceText} at ${deal.merchant}".trim(), until).filter { it.isNotBlank() }.joinToString(" · ")
-                store.saveItem(list.id, null, name, "", note, aisle, icon, emptySet(), emptyList())
-                scope.launch { snackbar.showSnackbar("Added to ${list.name}") }
+                val listName = addDealToList(store, data, deal, listId, name)
+                if (listName != null) scope.launch { snackbar.showSnackbar("Added to $listName") }
             },
         )
     }
@@ -261,8 +260,25 @@ private fun DealRow(deal: Deal, note: String?, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Adds a deal to a list as a new item, filed under the aisle and emoji it would get if typed in,
+ * with the price, store and end date as its note. Returns the list's name, or null if it's gone.
+ */
+fun addDealToList(store: LarderStore, data: LarderData, deal: Deal, listId: String, name: String): String? {
+    val list = data.lists.find { it.id == listId } ?: return null
+    val aisles = data.categoriesFor(list)
+    val byName = aisles.associateBy { nameKey(it.name) }
+    val aisle = data.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
+        ?: Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
+    val icon = data.iconMemory[nameKey(name)] ?: Emoji.suggest(name).orEmpty()
+    val until = DealMatching.untilText(deal.validTo)
+    val note = listOf("${deal.priceText} at ${deal.merchant}".trim(), until).filter { it.isNotBlank() }.joinToString(" · ")
+    store.saveItem(list.id, null, name, "", note, aisle, icon, emptySet(), emptyList())
+    return list.name
+}
+
 @Composable
-private fun AddDealDialog(
+fun AddDealDialog(
     deal: Deal,
     data: LarderData,
     preferredListId: String?,
