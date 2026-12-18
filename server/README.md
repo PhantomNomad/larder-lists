@@ -112,33 +112,37 @@ Leave `ANTHROPIC_API_KEY` unset and the app hides the import option.
 
 ## Store fliers (optional, unofficial)
 
-The server can fetch this week's grocery fliers for one postal code from Flipp. The app then tags
-items on your lists that are on sale ("🏷 $3.97 at Walmart · until Thu") and has a deals page
-(the 🏷️ button on the home screen) where you can search deals and add them to a list. **View flier** on
-the deals page opens the store's real flier in the app: swipe through the pages, pinch to zoom, and
-tap a product to add it to a list. The flier pictures come straight from Flipp's image server.
+The server can fetch this week's fliers from Flipp. The app then tags items on your lists that are
+on sale ("🏷 $3.97 at Walmart · until Thu"), and has a deals page (the 🏷️ button on the home screen)
+where you can search deals, open a store's real flier, and tap products to add them to a list.
 
 Flipp has no public API. This uses the same addresses Flipp's own website reads from, which Flipp
 hasn't agreed to and can change or block at any time. It's off unless you turn it on, it fetches
-only every six hours, and everyone on your server shares the one copy.
+only every six hours, and the number of postal codes it fetches is capped.
 
-Add to `server/.env`:
+Each household can choose its own postal code and stores, in the app (the household's page, as its
+owner). Households that don't, and personal lists, use the server's default. Add to `server/.env`:
 
 ```
-LARDER_FLYERS_POSTAL_CODE=T9W1A1
-# Optional: which stores. Leave it out for every grocery flier for the postal code, list some
-# (comma-separated, part of the name is enough), or use "all" for every flier, pet stores and
-# hardware included. Sale tags on list items only ever use grocery fliers.
+LARDER_FLYERS=on
+# The default area and stores. Stores are "grocery" (grocery fliers; also what blank means), "all"
+# (every flier, pet stores and hardware included), or store names separated by commas (part of a
+# name is enough). Sale tags on list items only ever use grocery fliers.
+LARDER_FLYERS_POSTAL_CODE=T9W1B8
 LARDER_FLYERS_STORES=all
+# Optional: how many different postal codes to fetch at most (default 5). The default comes first,
+# then households in the order they were created.
+LARDER_FLYERS_MAX_AREAS=5
 ```
 
-Then restart the container and fetch once by hand to see what came in:
+Then recreate the container and fetch once by hand to see what came in:
 
 ```bash
 sudo docker compose up -d --force-recreate
-PB_ADMIN_EMAIL=you@example.com ./flyers.sh          # what was fetched, and which other stores have fliers
+PB_ADMIN_EMAIL=you@example.com ./flyers.sh          # each postal code, its stores, and other stores there
 PB_ADMIN_EMAIL=you@example.com ./flyers.sh bacon    # ...plus the deals matching "bacon"
 ```
 
-After that it refreshes itself every six hours. To turn it off, remove `LARDER_FLYERS_POSTAL_CODE`
-and recreate the container; phones drop their deals the next time they open.
+After that it refreshes every six hours, and fetches a postal code a household has just set within
+15 minutes. To turn fliers off, set `LARDER_FLYERS=off` and recreate the container; phones drop their
+deals the next time they open.
