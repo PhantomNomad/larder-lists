@@ -137,8 +137,6 @@ data class Item(
     val icon: String = "",
     /** What was paid for it, in cents, if recorded. */
     val priceCents: Long? = null,
-    /** The store to buy it at, like "Walmart" (set when added from a flier); blank for any store. */
-    val store: String = "",
 )
 
 data class LarderData(

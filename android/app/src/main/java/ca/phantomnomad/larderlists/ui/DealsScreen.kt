@@ -275,7 +275,7 @@ private fun DealRow(deal: Deal, note: String?, onClick: () -> Unit) {
 
 /**
  * Adds a deal to a list as a new item, filed under the aisle and emoji it would get if typed in,
- * with the deal's store as its store and the sale price and end date as its note. Returns the list's name, or null if it's gone.
+ * with the price, store and end date as its note. Returns the list's name, or null if it's gone.
  */
 fun addDealToList(store: LarderStore, data: LarderData, deal: Deal, listId: String, name: String): String? {
     val list = data.lists.find { it.id == listId } ?: return null
@@ -285,9 +285,8 @@ fun addDealToList(store: LarderStore, data: LarderData, deal: Deal, listId: Stri
         ?: Emoji.suggestAisleNames(name).firstNotNullOfOrNull { byName[nameKey(it)] }?.id
     val icon = data.iconMemory[nameKey(name)] ?: Emoji.suggest(name).orEmpty()
     val until = DealMatching.untilText(deal.validTo)
-    val note = listOf(deal.priceText.trim().let { if (it.isNotBlank()) "$it sale" else "" }, until)
-        .filter { it.isNotBlank() }.joinToString(" · ")
-    store.saveItem(list.id, null, name, "", note, aisle, icon, emptySet(), emptyList(), store = deal.merchant)
+    val note = listOf("${deal.priceText} at ${deal.merchant}".trim(), until).filter { it.isNotBlank() }.joinToString(" · ")
+    store.saveItem(list.id, null, name, "", note, aisle, icon, emptySet(), emptyList())
     return list.name
 }
 

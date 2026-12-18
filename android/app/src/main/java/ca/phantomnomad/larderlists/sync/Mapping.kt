@@ -55,7 +55,6 @@ object Mapping {
             .put("parent", i.parentId ?: "")
             .put("quantity", i.quantity)
             .put("note", i.note)
-            .put("store", i.store)
             .put("category", i.categoryId ?: "")
             .put("done", i.done)
             .put("sort_order", i.sortOrder)
@@ -116,7 +115,6 @@ object Mapping {
         categoryId = o.optString("category").ifBlank { null },
         quantity = o.optString("quantity"),
         note = o.optString("note"),
-        store = o.optString("store"),
         done = o.optBoolean("done", false),
         sortOrder = o.optLong("sort_order", 0L),
         icon = o.optString("icon"),

@@ -59,8 +59,6 @@ data class ItemDetails(
     val icon: String,
     /** Price paid, in cents (only asked for on lists that track prices). */
     val priceCents: Long?,
-    /** The store to buy it at; blank for any store. */
-    val store: String,
     /** Existing sub-items to keep (any not listed were removed). */
     val keepChildIds: Set<String>,
     /** New sub-items to add, in order. */
@@ -94,7 +92,6 @@ fun ItemDetailsDialog(
     var name by remember(key) { mutableStateOf(initial?.name ?: initialName) }
     var quantity by remember(key) { mutableStateOf(initial?.quantity.orEmpty()) }
     var note by remember(key) { mutableStateOf(initial?.note.orEmpty()) }
-    var store by remember(key) { mutableStateOf(initial?.store.orEmpty()) }
     var priceText by remember(key) { mutableStateOf(initial?.priceCents?.let { formatPrice(it).removePrefix("$") }.orEmpty()) }
     var priceError by remember { mutableStateOf(false) }
     var categoryId by remember(key) { mutableStateOf(initial?.categoryId ?: initialCategoryId) }
@@ -228,17 +225,6 @@ fun ItemDetailsDialog(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (!isSubItem) {
-                    OutlinedTextField(
-                        value = store,
-                        onValueChange = { store = it },
-                        label = { Text("Store (optional)") },
-                        placeholder = { Text("Any store") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
 
                 if (!isSubItem) {
                     Text(
@@ -292,7 +278,6 @@ fun ItemDetailsDialog(
                             categoryId = if (isSubItem) initial?.categoryId else categoryId,
                             icon = if (isSubItem) initial?.icon.orEmpty() else icon,
                             priceCents = if (trackPrices) cents else initial?.priceCents,
-                            store = if (isSubItem) initial?.store.orEmpty() else store.trim(),
                             keepChildIds = children.map { it.id }.toSet() - removedChildIds,
                             newChildNames = if (pendingSub.isEmpty()) newChildren else newChildren + pendingSub,
                         )
