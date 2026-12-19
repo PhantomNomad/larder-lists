@@ -84,3 +84,12 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** Opens Android's share sheet with [text], to send to another app (an AI chat, email, notes). */
+fun sendText(context: android.content.Context, subject: String, text: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_SUBJECT, subject)
+        .putExtra(android.content.Intent.EXTRA_TEXT, text)
+    runCatching { context.startActivity(android.content.Intent.createChooser(send, "Send $subject")) }
+}
