@@ -2,6 +2,8 @@
 
 **Shared lists for groceries and gifts.**
 
+[![Android build](https://github.com/ThreeHundredBaud/larder-lists/actions/workflows/android.yml/badge.svg)](https://github.com/ThreeHundredBaud/larder-lists/actions/workflows/android.yml)
+
 Larder Lists is a free, open-source Android app for shared shopping lists: groceries, gift lists, and anything else you need to tick off together. It runs against your own self-hosted server (a single Docker container), so your lists stay on your hardware.
 
 > Status: early design / scaffolding. Not usable yet.
@@ -66,4 +68,4 @@ GPL-3.0. See [LICENSE](LICENSE).
 
 ## Author
 
-Created by **Phantom Nomad** ([@PhantomNomad](https://github.com/PhantomNomad)).
+Created by **ThreeHundredBaud** ([@ThreeHundredBaud](https://github.com/ThreeHundredBaud)).

@@ -1,6 +1,6 @@
 # Larder Lists — Design
 
-*Author: Phantom Nomad · Started December 2026*
+*Author: ThreeHundredBaud · Started December 2026*
 
 ## Goals
 

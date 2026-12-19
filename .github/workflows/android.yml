@@ -1,0 +1,90 @@
+# Builds the Android app on every push and pull request.
+#
+# It builds from a clean checkout with no secrets, the same way F-Droid will, so a passing run
+# also means the F-Droid build should work. Signed release APKs are still built on Hermes.
+#
+# Each run uploads a debug APK as an artifact (Actions tab -> the run -> Artifacts). It is signed
+# with the runner's throwaway debug key, so it can't be installed over the release app; uninstall
+# that first, or test on another device.
+
+name: Android build
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      # gradle/gradle-daemon-jvm.properties asks for a JDK 25 daemon.
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          # Only builds on main write the cache; branches read it.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Build and run unit tests
+        run: ./gradlew --no-daemon assembleDebug assembleRelease testDebugUnitTest
+
+      - name: Name the APKs
+        id: apk
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          sha=$(git rev-parse --short HEAD)
+          name="larder-lists-${version}-${sha}"
+          mkdir -p ../out
+          cp app/build/outputs/apk/debug/app-debug.apk "../out/${name}-debug.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "../out/${name}-release-unsigned.apk"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.apk.outputs.name }}-debug
+          path: out/*-debug.apk
+          retention-days: 14
+
+      - name: Upload unsigned release APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.apk.outputs.name }}-release-unsigned
+          path: out/*-release-unsigned.apk
+          retention-days: 14
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-reports
+          path: android/app/build/reports/
+          retention-days: 7
