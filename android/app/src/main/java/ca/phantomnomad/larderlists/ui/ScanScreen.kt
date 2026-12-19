@@ -1,5 +1,7 @@
 package ca.phantomnomad.larderlists.ui
 
+import ca.phantomnomad.larderlists.domain.Inventory
+import androidx.compose.material3.FilterChip
 import kotlinx.coroutines.channels.Channel
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.key.type
@@ -113,6 +115,8 @@ private data class Pending(
     val matchId: String? = null,
     /** Add it as a new item even though it looks like [matchId]. */
     val separate: Boolean = false,
+    /** Inventory only: take [count] of [matchId] out, instead of adding. */
+    val takeOut: Boolean = false,
 )
 
 /** A question the scan flow is waiting on: a name for an unknown barcode, or a price. */
@@ -146,6 +150,8 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
     }
 
     val pending = remember { mutableStateListOf<Pending>() }
+    // Inventory only: scanning things out (used up) instead of in.
+    var scanOut by remember { mutableStateOf(false) }
     val settings = remember { AppSettings.get(context) }
     val cameraOn by settings.scanCamera.collectAsState()
     var ask by remember { mutableStateOf<Ask?>(null) }
@@ -175,14 +181,48 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
         return ScanMatching.findOnList(items, list.id, listOf(name))?.id
     }
 
+    /**
+     * Scanning out of an inventory: find the item this barcode was scanned in as (the household
+     * remembers the barcode's name), else by Open Food Facts' name, else by a name that looks alike.
+     * Nothing is asked: a product that isn't in the inventory is shown and skipped.
+     */
+    suspend fun takeOutScan(code: String) {
+        val d = latest.value
+        val inList = d.items.filter { it.listId == list.id && it.parentId == null }
+        val known = d.products.filter { it.householdId == list.householdId && it.code == code }
+        var item = known.firstNotNullOfOrNull { p -> inList.find { nameKey(it.name) == p.nameKey } }
+        var name = known.firstOrNull()?.name
+        if (item == null) {
+            status = "Looking up $code…"
+            val found = OpenFoodFacts.lookup(code, AppSettings.get(context).productLanguage.value)
+            name = name ?: found?.name
+            item = name?.let { n -> inList.find { nameKey(it.name) == nameKey(n) } ?: ScanMatching.findOnList(inList, list.id, listOf(n)) }
+        }
+        nextId += 1
+        pending.add(
+            0,
+            Pending(
+                id = nextId, code = code, name = item?.name ?: name ?: "Barcode $code",
+                icon = item?.icon?.ifBlank { null } ?: known.firstOrNull()?.icon.orEmpty(),
+                aisleId = item?.categoryId, priceCents = null, matchId = item?.id, takeOut = true,
+            ),
+        )
+        status = if (item != null) "Taking out ${item.name}. Scan the next one, or tap the button below."
+        else "That isn't in ${list.name}, so it'll be skipped."
+    }
+
     /** Looks up one barcode and adds it to the Scanned list (asking a name or price if needed). */
-    suspend fun process(code: String) {
+    suspend fun process(code: String, out: Boolean) {
         // Scanned again: one more of it.
-        val again = pending.indexOfFirst { it.code == code }
+        val again = pending.indexOfFirst { it.code == code && it.takeOut == out }
         if (again >= 0) {
             val p = pending[again]
             pending[again] = p.copy(count = p.count + 1)
-            status = "${p.name} ×${p.count + 1}. Scan the next one, or tap Add."
+            status = "${p.name} ×${p.count + 1}. Scan the next one, or tap the button below."
+            return
+        }
+        if (out) {
+            takeOutScan(code)
             return
         }
         val d = latest.value
@@ -243,12 +283,12 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
 
     // Barcodes from the camera and from a Bluetooth scanner wait here and are handled one at a
     // time, so quick scans in a row aren't lost while a lookup or a question is under way.
-    val queue = remember { Channel<String>(Channel.UNLIMITED) }
+    val queue = remember { Channel<Pair<String, Boolean>>(Channel.UNLIMITED) }
     LaunchedEffect(queue) {
-        for (code in queue) {
+        for ((code, out) in queue) {
             busy = true
             try {
-                process(code)
+                process(code, out)
             } finally {
                 ask = null
                 busy = false
@@ -259,7 +299,8 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
     /** A barcode read by the camera or typed by a Bluetooth scanner: beep, then queue it. */
     fun scanned(code: String) {
         beeper?.playBeepSoundAndVibrate()
-        queue.trySend(code)
+        // Whether it's in or out is decided when it's scanned, even if the mode changes while it waits.
+        queue.trySend(code to (list.isInventory && scanOut))
     }
 
     // A Bluetooth barcode scanner acts as a keyboard: each scan types the digits, then Enter.
@@ -297,6 +338,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
     fun addAll() {
         for (p in pending.reversed()) {
             when {
+                p.takeOut -> p.matchId?.let { id -> repeat(p.count) { store.takeOne(id) } }
                 list.isInventory -> repeat(p.count) { store.stockAdd(list.id, p.name, p.code, p.icon, p.aisleId) }
                 p.matchId != null && !p.separate && store.data.value.items.any { it.id == p.matchId } ->
                     store.scanTick(list.id, p.matchId, p.code, p.priceCents)
@@ -313,7 +355,15 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (list.isInventory) "Scan into ${list.name}" else "Scan · ${list.name}") },
+                title = {
+                    Text(
+                        when {
+                            !list.isInventory -> "Scan · ${list.name}"
+                            scanOut -> "Scan out of ${list.name}"
+                            else -> "Scan into ${list.name}"
+                        }
+                    )
+                },
                 colors = larderBarColors(),
                 navigationIcon = {
                     IconButton(onClick = { leave() }) {
@@ -367,6 +417,15 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                     }
                 }
             }
+            if (list.isInventory) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                ) {
+                    FilterChip(selected = !scanOut, onClick = { scanOut = false }, label = { Text("＋ Scan in") })
+                    FilterChip(selected = scanOut, onClick = { scanOut = true }, label = { Text("− Scan out (used up)") })
+                }
+            }
             Text(
                 status,
                 style = MaterialTheme.typography.bodyMedium,
@@ -382,7 +441,7 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                         aisle = aisles.find { it.id == p.aisleId },
                         inventory = list.isInventory,
                         inventoryName = list.name,
-                        onEdit = { editing = p },
+                        onEdit = { if (!p.takeOut) editing = p },
                         onToggleSeparate = {
                             val i = pending.indexOfFirst { it.id == p.id }
                             if (i >= 0) pending[i] = p.copy(separate = !p.separate)
@@ -399,17 +458,20 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
+            val ins = pending.count { !it.takeOut }
+            val outs = pending.filter { it.takeOut && it.matchId != null }.sumOf { it.count }
             Button(
                 onClick = { addAll() },
-                enabled = pending.isNotEmpty() && !busy,
+                enabled = (ins > 0 || outs > 0) && !busy,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                val n = pending.size
                 Text(
                     when {
-                        n == 0 -> "Scan products to add them"
-                        list.isInventory -> "Add $n ${if (n == 1) "product" else "products"} to ${list.name}"
-                        else -> "Add $n ${if (n == 1) "item" else "items"} to ${list.name}"
+                        ins == 0 && outs == 0 -> if (scanOut) "Scan what you've used" else "Scan products to add them"
+                        !list.isInventory -> "Add $ins ${if (ins == 1) "item" else "items"} to ${list.name}"
+                        outs == 0 -> "Add $ins ${if (ins == 1) "product" else "products"} to ${list.name}"
+                        ins == 0 -> "Take $outs out of ${list.name}"
+                        else -> "Add $ins · Take out $outs"
                     }
                 )
             }
@@ -554,9 +616,11 @@ private fun PendingRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(p.name + if (p.count > 1) "  ×${p.count}" else "", style = MaterialTheme.typography.bodyLarge)
-            val adding = inventory || match == null || p.separate
+            val adding = !p.takeOut && (inventory || match == null || p.separate)
             val where = if (adding) " · ${aisle?.let { "${Emoji.forAisle(it)} ${it.name}" } ?: "no aisle"}" else ""
             val what = when {
+                p.takeOut && match != null -> "− Will take out ${p.count} · ${Inventory.count(match) ?: 1} on hand"
+                p.takeOut -> "Not in $inventoryName, so it'll be skipped"
                 inventory -> "＋ Will add to $inventoryName"
                 match != null && !p.separate -> "✓ Will tick “${match.name}”"
                 else -> "＋ Will add, already bought"
@@ -566,7 +630,7 @@ private fun PendingRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (match != null && !inventory) {
+            if (match != null && !inventory && !p.takeOut) {
                 Text(
                     if (p.separate) "Tick “${match.name}” instead" else "Add separately",
                     style = MaterialTheme.typography.labelLarge,
