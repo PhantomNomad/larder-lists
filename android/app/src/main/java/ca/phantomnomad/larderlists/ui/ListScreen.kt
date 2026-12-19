@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -72,6 +73,7 @@ import ca.phantomnomad.larderlists.data.categoriesFor
 import ca.phantomnomad.larderlists.data.formatPrice
 import ca.phantomnomad.larderlists.domain.CheckState
 import ca.phantomnomad.larderlists.domain.Inventory
+import ca.phantomnomad.larderlists.domain.ListText
 import ca.phantomnomad.larderlists.domain.buildSections
 import ca.phantomnomad.larderlists.domain.checkState
 import ca.phantomnomad.larderlists.domain.nameKey
@@ -154,6 +156,7 @@ fun ListScreen(
     var confirmRemoveShare by remember { mutableStateOf(false) }
     val removeScope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
     LaunchedEffect(notice) {
         if (notice != null) {
             // Cleared only after it has been seen (clearing changes this effect's key).
@@ -213,6 +216,13 @@ fun ListScreen(
                                 onClick = {
                                     menuOpen = false
                                     sharing = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Send as text…") },
+                                onClick = {
+                                    menuOpen = false
+                                    sendText(context, list.name, ListText.of(list, data))
                                 },
                             )
                             DropdownMenuItem(

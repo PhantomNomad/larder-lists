@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -47,6 +48,7 @@ import ca.phantomnomad.larderlists.R
 import ca.phantomnomad.larderlists.data.Household
 import ca.phantomnomad.larderlists.data.LarderData
 import ca.phantomnomad.larderlists.data.ListType
+import ca.phantomnomad.larderlists.domain.ListText
 import ca.phantomnomad.larderlists.data.ShoppingList
 import ca.phantomnomad.larderlists.ui.theme.larderBarColors
 
@@ -62,6 +64,7 @@ fun ListsScreen(
     hasDeals: Boolean = false,
     onDeals: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     var showNewList by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(notice) {
@@ -130,7 +133,13 @@ fun ListsScreen(
                     ListCard(list, data, onClick = { onOpen(list.id) })
                 }
                 if (inventories.isNotEmpty()) {
-                    item(key = "header-inventory") { HomeHeader("On hand") }
+                    item(key = "header-inventory") {
+                        HomeHeader("On hand") {
+                            TextButton(onClick = {
+                                sendText(context, "What's on hand", ListText.ofAll("What's on hand", inventories, data))
+                            }) { Text("Send all") }
+                        }
+                    }
                 }
                 items(inventories, key = { it.id }) { list ->
                     ListCard(list, data, onClick = { onOpen(list.id) })
@@ -152,13 +161,19 @@ fun ListsScreen(
 }
 
 @Composable
-private fun HomeHeader(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
-    )
+private fun HomeHeader(title: String, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f).padding(top = 8.dp, bottom = 4.dp),
+        )
+        action?.invoke()
+    }
 }
 
 /** One list on the home screen: type emoji, name, what's left, and a progress bar. */
