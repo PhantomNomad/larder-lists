@@ -68,4 +68,4 @@ GPL-3.0. See [LICENSE](LICENSE).
 
 ## Author
 
-Created by **Phantom Nomad** ([@PhantomNomad](https://github.com/PhantomNomad)).
+Created by **ThreeHundredBaud** ([@ThreeHundredBaud](https://github.com/ThreeHundredBaud)).
