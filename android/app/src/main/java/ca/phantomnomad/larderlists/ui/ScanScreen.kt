@@ -1,5 +1,18 @@
 package ca.phantomnomad.larderlists.ui
 
+import kotlinx.coroutines.channels.Channel
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
 import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
@@ -133,6 +146,8 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
     }
 
     val pending = remember { mutableStateListOf<Pending>() }
+    val settings = remember { AppSettings.get(context) }
+    val cameraOn by settings.scanCamera.collectAsState()
     var ask by remember { mutableStateOf<Ask?>(null) }
     var editing by remember { mutableStateOf<Pending?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -160,7 +175,8 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
         return ScanMatching.findOnList(items, list.id, listOf(name))?.id
     }
 
-    fun handle(code: String) {
+    /** Looks up one barcode and adds it to the Scanned list (asking a name or price if needed). */
+    suspend fun process(code: String) {
         // Scanned again: one more of it.
         val again = pending.indexOfFirst { it.code == code }
         if (again >= 0) {
@@ -169,66 +185,110 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
             status = "${p.name} ×${p.count + 1}. Scan the next one, or tap Add."
             return
         }
-        busy = true
-        scope.launch {
+        val d = latest.value
+        val aisles = d.categoriesFor(list)
+        val inScope = d.products.filter { it.householdId == list.householdId }
+        val known = inScope.filter { it.code == code }.maxByOrNull { it.lastPriceAt ?: 0L }
+
+        // 1. What is it? Our own memory first, then Open Food Facts, then ask.
+        status = "Looking up $code…"
+        val found = if (known == null) OpenFoodFacts.lookup(code, AppSettings.get(context).productLanguage.value) else null
+        val looked = (known?.name ?: found?.name)?.trim().orEmpty()
+        val name: String = if (looked.isNotEmpty()) looked else {
+            val answer = CompletableDeferred<String?>()
+            ask = Ask.Name(code, answer)
+            val typed = answer.await()?.trim().orEmpty()
+            ask = null
+            if (typed.isEmpty()) {
+                status = "Skipped. Point the camera at the next barcode."
+                return
+            }
+            typed
+        }
+
+        // 2. Does it look like something on the list? (Not for inventories: they just count.)
+        val matchId = if (list.isInventory) null else matchFor(name)
+        val match = matchId?.let { id -> d.items.find { it.id == id } }
+
+        // 3. Price, if this list tracks prices.
+        var price: Long? = null
+        if (list.trackPrices && !list.isInventory) {
+            val shownName = match?.name ?: name
+            val last = known?.lastPriceCents
+                ?: inScope.find { it.nameKey == nameKey(shownName) }?.lastPriceCents
+            val answer = CompletableDeferred<Long?>()
+            ask = Ask.Price(shownName, last?.let { formatPrice(it) }, answer)
+            price = answer.await()
+            ask = null
+        }
+
+        // Emoji and aisle: what your household chose before (for this name, then this
+        // barcode), then what the name suggests, then Open Food Facts' categories.
+        val byName = aisles.associateBy { nameKey(it.name) }
+        fun firstAisle(names: List<String>) = names.firstNotNullOfOrNull { byName[nameKey(it)] }?.id
+        val fromCategories = found?.let { Emoji.suggestFromCategories(it.categories) }
+        val icon = d.iconMemory[nameKey(name)]
+            ?: known?.icon?.takeIf { it.isNotBlank() }
+            ?: Emoji.suggest(name)
+            ?: fromCategories?.emoji
+            ?: ""
+        val aisle = d.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
+            ?: known?.categoryId?.takeIf { id -> aisles.any { it.id == id } }
+            ?: firstAisle(Emoji.suggestAisleNames(name))
+            ?: fromCategories?.let { firstAisle(it.aisles) }
+        nextId += 1
+        pending.add(0, Pending(nextId, code, name, icon, aisle, price, matchId = matchId))
+        status = "Scanned $name. Scan the next one, or tap Add."
+    }
+
+    // Barcodes from the camera and from a Bluetooth scanner wait here and are handled one at a
+    // time, so quick scans in a row aren't lost while a lookup or a question is under way.
+    val queue = remember { Channel<String>(Channel.UNLIMITED) }
+    LaunchedEffect(queue) {
+        for (code in queue) {
+            busy = true
             try {
-                val d = latest.value
-                val aisles = d.categoriesFor(list)
-                val inScope = d.products.filter { it.householdId == list.householdId }
-                val known = inScope.filter { it.code == code }.maxByOrNull { it.lastPriceAt ?: 0L }
-
-                // 1. What is it? Our own memory first, then Open Food Facts, then ask.
-                status = "Looking up $code…"
-                val found = if (known == null) OpenFoodFacts.lookup(code, AppSettings.get(context).productLanguage.value) else null
-                val looked = (known?.name ?: found?.name)?.trim().orEmpty()
-                val name: String = if (looked.isNotEmpty()) looked else {
-                    val answer = CompletableDeferred<String?>()
-                    ask = Ask.Name(code, answer)
-                    val typed = answer.await()?.trim().orEmpty()
-                    ask = null
-                    if (typed.isEmpty()) {
-                        status = "Skipped. Point the camera at the next barcode."
-                        return@launch
-                    }
-                    typed
-                }
-
-                // 2. Does it look like something on the list? (Not for inventories: they just count.)
-                val matchId = if (list.isInventory) null else matchFor(name)
-                val match = matchId?.let { id -> d.items.find { it.id == id } }
-
-                // 3. Price, if this list tracks prices.
-                var price: Long? = null
-                if (list.trackPrices && !list.isInventory) {
-                    val shownName = match?.name ?: name
-                    val last = known?.lastPriceCents
-                        ?: inScope.find { it.nameKey == nameKey(shownName) }?.lastPriceCents
-                    val answer = CompletableDeferred<Long?>()
-                    ask = Ask.Price(shownName, last?.let { formatPrice(it) }, answer)
-                    price = answer.await()
-                    ask = null
-                }
-
-                // Emoji and aisle: what your household chose before (for this name, then this
-                // barcode), then what the name suggests, then Open Food Facts' categories.
-                val byName = aisles.associateBy { nameKey(it.name) }
-                fun firstAisle(names: List<String>) = names.firstNotNullOfOrNull { byName[nameKey(it)] }?.id
-                val fromCategories = found?.let { Emoji.suggestFromCategories(it.categories) }
-                val icon = d.iconMemory[nameKey(name)]
-                    ?: known?.icon?.takeIf { it.isNotBlank() }
-                    ?: Emoji.suggest(name)
-                    ?: fromCategories?.emoji
-                    ?: ""
-                val aisle = d.itemMemory[nameKey(name)]?.takeIf { id -> aisles.any { it.id == id } }
-                    ?: known?.categoryId?.takeIf { id -> aisles.any { it.id == id } }
-                    ?: firstAisle(Emoji.suggestAisleNames(name))
-                    ?: fromCategories?.let { firstAisle(it.aisles) }
-                nextId += 1
-                pending.add(0, Pending(nextId, code, name, icon, aisle, price, matchId = matchId))
-                status = "Scanned $name. Scan the next one, or tap Add."
+                process(code)
             } finally {
                 ask = null
                 busy = false
+            }
+        }
+    }
+
+    /** A barcode read by the camera or typed by a Bluetooth scanner: beep, then queue it. */
+    fun scanned(code: String) {
+        beeper?.playBeepSoundAndVibrate()
+        queue.trySend(code)
+    }
+
+    // A Bluetooth barcode scanner acts as a keyboard: each scan types the digits, then Enter.
+    // The screen listens for that whenever no box is open for typing.
+    val keys = remember { StringBuilder() }
+    val focus = remember { FocusRequester() }
+    val typingBoxOpen = ask != null || editing != null || confirmLeave
+    LaunchedEffect(typingBoxOpen) {
+        if (!typingBoxOpen) runCatching { focus.requestFocus() }
+    }
+    fun onKey(event: KeyEvent): Boolean {
+        if (typingBoxOpen || event.type != KeyEventType.KeyDown) return false
+        return when (event.key) {
+            Key.Enter, Key.NumPadEnter, Key.Tab -> {
+                val code = keys.toString()
+                keys.setLength(0)
+                // UPC-E is 6-8 digits, EAN-13 is 13, ITF-14 is 14.
+                if (code.length in 6..14) scanned(code)
+                true
+            }
+            else -> {
+                val c = event.utf16CodePoint.toChar()
+                if (c.isDigit()) {
+                    keys.append(c)
+                    true
+                } else {
+                    keys.setLength(0)
+                    false
+                }
             }
         }
     }
@@ -260,26 +320,43 @@ fun ScanScreen(store: LarderStore, data: LarderData, list: ShoppingList, onBack:
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
                     }
                 },
+                actions = {
+                    TextButton(onClick = { settings.setScanCamera(!cameraOn) }) {
+                        Text(if (cameraOn) "Camera off" else "Camera on", color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                },
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .focusRequester(focus)
+                .onPreviewKeyEvent { onKey(it) }
+                .focusable(),
+        ) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
+                    .height(if (cameraOn) 240.dp else 96.dp)
                     .background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
-                if (hasCamera) {
+                if (!cameraOn) {
+                    Text(
+                        "Camera off. Scan with your Bluetooth scanner, or turn the camera on above.",
+                        color = Color.White,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                } else if (hasCamera) {
                     CameraScanner(onCode = { code ->
                         val now = System.currentTimeMillis()
                         // The camera sees the same barcode many times a second: handle each once,
                         // and ignore a repeat of the same code within a few seconds.
-                        if (!busy && ask == null && editing == null && now - (recent[code] ?: 0L) > 4000L) {
+                        if (ask == null && editing == null && now - (recent[code] ?: 0L) > 4000L) {
                             recent[code] = now
-                            beeper?.playBeepSoundAndVibrate()
-                            handle(code)
+                            scanned(code)
                         }
                     })
                 } else {
