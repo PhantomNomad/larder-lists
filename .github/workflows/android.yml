@@ -68,14 +68,14 @@ jobs:
           echo "name=${name}" >> "$GITHUB_OUTPUT"
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.apk.outputs.name }}-debug
           path: out/*-debug.apk
           retention-days: 14
 
       - name: Upload unsigned release APK
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.apk.outputs.name }}-release-unsigned
           path: out/*-release-unsigned.apk
@@ -83,7 +83,7 @@ jobs:
 
       - name: Upload test reports on failure
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: test-reports
           path: android/app/build/reports/
